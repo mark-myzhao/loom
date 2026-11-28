@@ -49,4 +49,8 @@ The Shuttle's list stays as ADR 0035 has it. It needs no `gh`, because the serve
 
 ## As built
 
-Nothing of this page is built yet; the steps are on [roadmap.md](../roadmap.md#handing-development-to-the-shuttle). Decided in [ADR 0037](../../adr/0037-loom-threads-write-only-inside-loom.md).
+Decided in [ADR 0037](../../adr/0037-loom-threads-write-only-inside-loom.md). `loomThreadPermissions` in `server/permissions.ts` builds a Thread's limits for project `loom`, and `delegate` uses it in place of `config.agent`; the sandbox, `env` and the rest go to Claude Code as `--settings` JSON.
+
+- **Sandbox keys** (Claude Code 2.1): `sandbox.enabled` and `failIfUnavailable`, so a session never runs unsandboxed; `autoAllowBashIfSandboxed: false`, so the allow-list still decides; `allowUnsandboxedCommands: false`, so there is no unsandboxed retry; `filesystem.allowWrite` with the two folders; `network.allowedDomains` for GitHub, `allowLocalBinding` for the tests' server and `allowMachLookup: ["com.apple.FSEvents"]` for its file watcher.
+- **Checked live** with real Claude Code and these settings: `touch /tmp/loom-probe`, `mkdir -p /tmp/…` and a Write to `~/loom-probe` were refused; `git diff --output=/tmp/…`, a listed command, was stopped by the sandbox ("Operation not permitted"); a Write inside `loom/.tmp`, `git status`, `git fetch origin` and the full `server.test.ts` ran. Without the FSEvents lookup one server test failed inside the sandbox. So `git log`, `git diff` and the `bun` rules stay on the list.
+- **Settings that fail validation are dropped silently under `-p`**, the sandbox with them, so a change to these keys is checked live the same way before it merges.

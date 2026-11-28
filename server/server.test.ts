@@ -193,6 +193,38 @@ test("while answering the owner, the Shuttle starts a Thread, signed by it, in t
   expect(timeline.find((e: any) => e.type === "run" && e.detail.startsWith("started"))?.by).toBe("shuttle");
 });
 
+test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and is sandboxed", async () => {
+  const app = join(import.meta.dir, "..");
+  const p = await call("POST", "/projects", { name: "Loom" });
+  expect(p.slug).toBe("loom");
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Fix a bug" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const { spec, id } = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: mkdtempSync(join(tmpdir(), "loom-repo-")) }, token);
+  await until(id, "done");
+
+  expect(spec.permissionMode).toBe("dontAsk");
+  // The data directory lies outside the app root here, so it is named too.
+  expect(spec.allowedTools.filter((r: string) => !r.startsWith("Bash("))).toEqual(["Read", "Glob", "Grep", "Skill", `Edit(/${app}/**)`, `Edit(/${data}/**)`]);
+  for (const rule of ["Bash(git push origin:*)", "Bash(gh pr create:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)"]) expect(spec.allowedTools).toContain(rule);
+  for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash", "git push --force"])
+    expect(spec.allowedTools.some((r: string) => r.startsWith(`Bash(${left}`))).toBe(false);
+  expect(JSON.parse(spec.settings)).toEqual({
+    sandbox: {
+      enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
+      excludedCommands: ["bun run e2e"],
+      filesystem: { allowWrite: [app, data] },
+      network: { allowedDomains: ["github.com", "api.github.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
+    },
+    env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
+  });
+  expect(existsSync(join(app, ".tmp"))).toBe(true);
+
+  // Any other project's Thread keeps config.agent's permissions.
+  const other = await call("POST", `/projects/notes-demo/tasks/T-001/delegate`, {}, token);
+  expect([other.spec.permissionMode, other.spec.settings]).toEqual(["auto", undefined]);
+  await until(other.id, "done");
+});
+
 test("a Thread that ends wakes the Shuttle, which may start only the follow-on the owner approved", async () => {
   const p = await call("POST", "/projects", { name: "Follow" });
   const tasks = `/projects/${p.slug}/tasks`;
