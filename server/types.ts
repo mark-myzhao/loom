@@ -144,8 +144,8 @@ export interface RunSpec {
   tools?: string[];
   /** MCP servers, as --mcp-config JSON; the session then loads no others. */
   mcpConfig?: string;
-  /** More settings as --settings JSON, such as the sandbox and env of a Thread on Loom. */
-  settings?: string;
+  /** More settings, passed as --settings JSON: a Thread's sandbox, env and worktree base. */
+  settings?: Record<string, unknown>;
   model?: string;
   addDirs?: string[];
   /** Plugins loaded for this session only, such as the skills Loom gives every Thread. */

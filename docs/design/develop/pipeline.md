@@ -41,4 +41,4 @@ A boot check that fails leaves the checkout and the running server as they were,
 
 ## As built
 
-Nothing of this page is built yet beyond what ADR 0028 already holds; the steps are on [roadmap.md](../roadmap.md#handing-development-to-the-shuttle). Decided in [ADR 0038](../../adr/0038-a-review-thread-reviews-and-the-server-merges.md).
+Built: the fresh base and the ADR rule. Before a Thread starts in a worktree, `delegate` runs `git fetch origin` (up to 30 seconds) and passes `worktree.baseRef: "fresh"` in `--settings`, so Claude Code branches the worktree from the remote's default branch whatever the owner's own settings say; Claude Code's own fetch gives up after five seconds. The Thread brief carries the ADR-number rule. The rest of the page is not built yet; the steps are on [roadmap.md](../roadmap.md#handing-development-to-the-shuttle). Decided in [ADR 0038](../../adr/0038-a-review-thread-reviews-and-the-server-merges.md).

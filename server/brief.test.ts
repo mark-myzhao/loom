@@ -24,6 +24,8 @@ test("a Thread's brief is its task's neighbourhood: outlines, earlier Threads, m
   });
   expect(brief).toContain('artifacts/t-001-plan.md  "Plan"');
   expect(brief).toContain("open a pull request against the default branch");
+  expect(brief).toContain("on its own branch from origin's default branch");
+  expect(brief).toContain("takes the next number free on both origin's default branch and every open pull request");
   expect(brief).toMatch(/    Goal  L10-13 /);
   expect(brief).toMatch(/    Steps  L14-17 .*<- the section linked/);
   expect(brief).toContain('T-002.1  done  12 turns  report "Built the parser; tests pass."');

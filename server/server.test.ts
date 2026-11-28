@@ -15,6 +15,7 @@ const fakeClaude = join(data, "fake-claude.sh");
 const sent = join(data, "fake-claude.log");
 const taskFile = join(data, "projects", "notes-demo", "tasks", "T-001.md");
 writeFileSync(fakeClaude, `#!/bin/sh
+printf '%s\\n' "$*" >> "${sent}.args"
 echo '{"type":"system","subtype":"init","session_id":"s-1","cwd":"'"$PWD"'"}'
 while read -r line; do
   printf '%s\\n' "$line" >> "${sent}"
@@ -208,7 +209,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   for (const rule of ["Bash(git push origin:*)", "Bash(gh pr create:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)"]) expect(spec.allowedTools).toContain(rule);
   for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash", "git push --force"])
     expect(spec.allowedTools.some((r: string) => r.startsWith(`Bash(${left}`))).toBe(false);
-  expect(JSON.parse(spec.settings)).toEqual({
+  expect(spec.settings).toEqual({
     sandbox: {
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
       excludedCommands: ["bun run e2e"],
@@ -223,6 +224,26 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   const other = await call("POST", `/projects/notes-demo/tasks/T-001/delegate`, {}, token);
   expect([other.spec.permissionMode, other.spec.settings]).toEqual(["auto", undefined]);
   await until(other.id, "done");
+});
+
+test("a Thread's worktree branches from a freshly fetched origin/main", async () => {
+  const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd }).stdout.toString().trim();
+  const origin = mkdtempSync(join(tmpdir(), "loom-origin-"));
+  git(origin, "init", "-q", "-b", "main");
+  git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one");
+  const repo = mkdtempSync(join(tmpdir(), "loom-clone-"));
+  git(repo, "clone", "-q", origin, ".");
+  // main moves on after the clone, so the clone's origin/main is stale.
+  git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "two");
+
+  const p = await call("POST", "/projects", { name: "Fresh" });
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Build on main" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const run = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo }, token);
+  await until(run.id, "done");
+  expect(git(repo, "rev-parse", "origin/main")).toBe(git(origin, "rev-parse", "main"));
+  expect(run.spec.settings).toEqual({ worktree: { baseRef: "fresh" } });
+  expect(readFileSync(`${sent}.args`, "utf8")).toContain(`--settings {"worktree":{"baseRef":"fresh"}}`);
 });
 
 test("a Thread that ends wakes the Shuttle, which may start only the follow-on the owner approved", async () => {
