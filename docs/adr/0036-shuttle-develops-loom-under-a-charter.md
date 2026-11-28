@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28
-- Implementation: Decided
+- Implementation: Partly built: the server-enforced charter (handover step 10); not the daily turn and digest
 - Design: [develop/charter.md](../design/develop/charter.md)
 
 ## Context

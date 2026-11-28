@@ -238,6 +238,9 @@ export function saveConfig(patch: Partial<Config>): Config {
     bad("ownerName, shuttleModel and claudeBin must be strings");
   next.maxConcurrentRuns = Math.round(Number(next.maxConcurrentRuns));
   if (!(next.maxConcurrentRuns >= 1 && next.maxConcurrentRuns <= 8)) bad("maxConcurrentRuns must be 1 to 8");
+  const c = next.charter;
+  if (c && !(typeof c.project === "string" && typeof c.dailyUsd === "number" && Number.isInteger(c.threads)))
+    bad("charter is { project, dailyUsd, threads }");
   next.reader.allowedTools = strList(next.reader.allowedTools, "reader.allowedTools");
   next.reader.disallowedTools = strList(next.reader.disallowedTools, "reader.disallowedTools");
   next.agent.allowedTools = strList(next.agent.allowedTools, "agent.allowedTools");

@@ -302,6 +302,32 @@ test("a Thread that ends wakes the Shuttle, which may start only the follow-on t
     .toEqual([["shuttle", `approved to start after ${first.id}`], ["shuttle", `started in ${join(data, "projects", p.slug)}`], ["T-002.1", "done"]]);
 }, 30_000);
 
+test("under the charter the Shuttle starts Threads on its project in any turn, within the budget and the cap", async () => {
+  const p = await call("POST", "/projects", { name: "Chartered" });
+  const tasks = `/projects/${p.slug}/tasks`;
+  const [a, b] = [await call("POST", tasks, { title: "SLOW fix one" }), await call("POST", tasks, { title: "Fix two" })];
+  const elsewhere = await call("POST", "/projects/notes-demo/tasks", { title: "Not chartered" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 1 } }, token);
+  const start = async (slug: string, task: string) => (await tool("thread", { action: "start", project: slug, task, text: "SLOW fix it" })).text;
+
+  // A woken turn: off the charter only an approved follow-on starts; on it, anything within the cap.
+  const thread = await call("POST", `${tasks}/${a.id}/delegate`, {}, token);
+  await until(thread.id, "done");
+  const shuttle = (await call("GET", "/state")).shuttle;
+  expect(await start("notes-demo", elsewhere.id)).toContain("the owner approved");
+  const started = await start(p.slug, a.id);
+  expect(started).toStartWith(`${a.id}.2 started`);
+  expect((await call("GET", `/runs/${started.split("run ")[1]}`)).charter).toBe(true);
+  expect(await start(p.slug, b.id)).toContain("the charter's 1 Threads are all running");
+
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 0, threads: 1 } }, token);
+  expect(await start(p.slug, b.id)).toContain("over the charter's budget: $0.00 of $0 spent today");
+  await call("PUT", "/config", { charter: null }, token);
+  await until(shuttle.id, "done");
+  await until(started.split("run ")[1]!, "done");
+}, 30_000);
+
 test("without the owner's token, task changes are signed by the Shuttle, and config, automations and deletes are refused", async () => {
   const p = await call("POST", "/projects", { name: "Signed" });
   const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Draft", comment: "from the call" });

@@ -61,4 +61,6 @@ Nothing else pings the owner, with two exceptions: CI red on `main` after a merg
 
 ## As built
 
-Nothing of this page is built yet; the steps and their order are on [roadmap.md](../roadmap.md#handing-development-to-the-shuttle). Decided in [ADR 0036](../../adr/0036-shuttle-develops-loom-under-a-charter.md).
+Built: the charter. `config.charter` is checked when the owner saves it. `delegate` marks a start the Shuttle makes on the charter's project as a charter run (`charter: true` in the run record). The server allows it in any Shuttle turn, woken or not, and refuses it with the reason when one of three things holds: a restart after a merge failed its boot check (until Loom restarts); today's charter runs, by local date of their start, cost `dailyUsd` or more; `threads` charter runs are queued or running. The owner's own starts are not charter runs and are never refused. The Shuttle prompt carries the charter's rules and the wish line only while a charter is set. `bun run e2e` has the cases "start-under-charter" and "refused-over-budget". Red CI on `main` does not stop the charter's starts yet, because Loom does not read CI on `main`.
+
+The rest of this page is not built yet; the steps and their order are on [roadmap.md](../roadmap.md#handing-development-to-the-shuttle). Decided in [ADR 0036](../../adr/0036-shuttle-develops-loom-under-a-charter.md).

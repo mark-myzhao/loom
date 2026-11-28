@@ -251,8 +251,9 @@ async function ingest(textIn: unknown, slugIn?: unknown): Promise<RunMeta> {
 
 function delegate(slug: string, taskId: string, body: { repoPath?: unknown; instructions?: unknown; worktree?: unknown; model?: unknown; effort?: unknown }, by = "me"): RunMeta {
   // Any caller but the owner is taken for the Shuttle, which starts a Thread only while answering a
-  // message in which the owner asked for it (ADR 0027), or, woken, one they approved in advance (ADR 0032).
-  if (by !== "me") shuttleMayStart(slug, taskId);
+  // message in which the owner asked for it (ADR 0027), or, woken, one they approved in advance (ADR 0032),
+  // or under the charter (ADR 0036).
+  const charter = by !== "me" && shuttleMayStart(slug, taskId);
   const p = readableProject(slug);
   const tasks = store.listTasks(slug);
   const task = tasks.find((t) => t.id === taskId) ?? bad("no such task", 404);
@@ -289,7 +290,7 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
     siblings: task.parent ? tasks.filter((t) => t.parent === task.parent && t.id !== taskId) : [],
   });
   const purpose = instructions ? firstLine(instructions, 200) : undefined;
-  const run = startRun({ kind: "task", title: `${taskId}: ${task.title}`, project: slug, taskId, ...(purpose ? { purpose } : {}) }, spec, prompt, undefined, override);
+  const run = startRun({ kind: "task", title: `${taskId}: ${task.title}`, project: slug, taskId, ...(purpose ? { purpose } : {}), ...(charter ? { charter } : {}) }, spec, prompt, undefined, override);
   const repo = p.repos.find((r) => r.path === repoPath);
   const patched = store.patchTask(slug, taskId, { status: "in-progress", run: run.id, ...(repo ? { repo: repo.name } : {}) }, by);
   store.appendEvent(slug, taskId, { by, type: "run", detail: `started in ${repo?.name ?? repoPath} · run ${run.id}` });
@@ -475,19 +476,33 @@ function wakeShuttle() {
 }
 
 /**
- * Without the owner's token a start is the Shuttle's: allowed in a turn the owner began, or, woken,
- * for a task the owner approved in advance that waits on one whose Thread woke it (ADR 0032). The
- * thread tool records an approval only in a turn the owner began, and the next start spends it.
+ * Without the owner's token a start is the Shuttle's. On the charter's project it is allowed in any
+ * turn while today's charter runs cost less than the budget and fewer than the cap are live (ADR 0036);
+ * true marks it a charter run. Elsewhere: in a turn the owner began, or, woken, for a task the owner
+ * approved in advance that waits on one whose Thread woke it (ADR 0032). The thread tool records an
+ * approval only in a turn the owner began, and the next start spends it.
  */
-function shuttleMayStart(slug: string, taskId: string) {
+function shuttleMayStart(slug: string, taskId: string): boolean {
   if (getRun(store.loadState().shuttle ?? "")?.status !== "running") bad("the Shuttle starts a Thread only while answering the owner", 403);
-  if (!woken) return;
+  const charter = store.loadConfig().charter;
+  if (charter?.project === slug) {
+    if (failedRestart) bad(`the charter's starts stop until Loom restarts: the merge for ${failedRestart} did not boot`, 403);
+    const runs = listRuns().filter((r) => r.charter);
+    const spent = runs.filter((r) => store.today(new Date(r.createdAt)) === store.today()).reduce((n, r) => n + r.costUsd, 0);
+    if (spent >= charter.dailyUsd)
+      bad(`over the charter's budget: $${spent.toFixed(2)} of $${charter.dailyUsd} spent today; only the owner can start more today`, 403);
+    if (runs.filter((r) => r.status === "queued" || r.status === "running").length >= charter.threads)
+      bad(`the charter's ${charter.threads} Threads are all running; start this one when one ends`, 403);
+    return true;
+  }
+  if (!woken) return false;
   const log = store.readTimeline(slug, taskId);
   const approved = log.findLastIndex((e) => e.type === "run" && e.detail.startsWith("approved"));
   const started = log.findLastIndex((e) => e.type === "run" && e.detail.startsWith("started"));
   const waitsOnWoken = (store.readTask(slug, taskId)?.after ?? []).some((a) => woken!.includes(a.includes("/") ? a : `${slug}/${a}`));
   if (approved < 0 || approved < started || !waitsOnWoken)
     bad("woken, the Shuttle starts only a Thread the owner approved to follow one that ended", 403);
+  return false;
 }
 
 // ---------- the Shuttle's Loom tools (ADR 0031) ----------
@@ -640,6 +655,8 @@ async function mergeOnApprove(m: RunMeta) {
 const CHECKOUT = process.env.LOOM_CHECKOUT || store.APP_ROOT;
 /** The task whose merge the server has yet to restart on. */
 let restartAfter: string | undefined;
+/** The task whose merge failed its restart: the charter's starts stop until the owner restarts Loom. */
+let failedRestart: string | undefined;
 
 const git = (...args: string[]) => {
   const r = Bun.spawnSync(["git", ...args], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -696,6 +713,7 @@ async function restartOnMain() {
     ?? (git("symbolic-ref", "--short", "HEAD") !== "main" || git("merge", "--ff-only", "origin/main") === undefined
       ? `booted, but the checkout at ${CHECKOUT} is not on main or cannot fast-forward to it` : undefined);
   if (why) {
+    failedRestart = `${slug}/${id}`;
     store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom kept running the old code: the merged main ${why}. Fix main, or restart Loom by hand.` });
     return;
   }

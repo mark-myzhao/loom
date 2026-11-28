@@ -174,6 +174,8 @@ export interface RunMeta {
   sessionCwd?: string;
   /** A Thread's purpose: the line the owner gave at Start. */
   purpose?: string;
+  /** A Thread the Shuttle started under the charter: it counts against the charter's budget and cap. */
+  charter?: boolean;
   result?: string;
   /** When the session last returned a result: a note recorded after it never reached the session. */
   resultAt?: string;
@@ -218,6 +220,8 @@ export interface Config {
   };
   /** Log views, clicks, API writes and runs to telemetry/ in the data directory. On unless false. */
   telemetry?: boolean;
+  /** Lets the Shuttle start Threads on one project's tasks without asking, within a daily budget and a cap on live Threads (ADR 0036). */
+  charter?: { project: string; dailyUsd: number; threads: number };
 }
 
 /** Idle this long, the one-hour prompt cache is gone: a fresh Shuttle session costs less than a resume. */
