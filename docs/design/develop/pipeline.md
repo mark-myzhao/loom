@@ -1,0 +1,44 @@
+# Build, review, merge
+
+## Summary
+
+A change to Loom goes through three steps, each its own run: a build Thread writes it and opens a PR, a review Thread, a fresh session on the same task, checks it and writes a verdict, and Loom's server merges it in code when CI is green, the review approved, it merges cleanly and no protected path changed. Every Thread branches from a freshly fetched `origin/main`, and a new ADR takes the next number free on `main` and the open PRs. The server sees PRs the owner merged by hand, and after a merge it restarts itself on the new code once a boot check passes. What starts each step is [charter.md](charter.md).
+
+## Build Thread
+
+The server runs `git fetch origin` and starts the Thread's worktree from `origin/main`, so the brief does not depend on the agent doing it and no Thread builds on a stale `main`. The Thread writes the change with tests, runs `bun test` and `bun run typecheck`, and runs `bun run e2e` when the change touches the Shuttle. It opens the PR with `loom-thread:pr` (ADR 0028).
+
+**ADR numbers.** A new ADR takes the next number free on both `origin/main` and the open PRs (`gh pr list`, then `gh pr diff --name-only` on each), so two Threads running at once do not take the same number. The Thread brief carries this rule.
+
+## Review Thread
+
+The Shuttle starts it with the purpose `review PR #n`. It gets a review brief and a `code-review` skill in `plugins/thread/skills/` (ADR 0025), which checks the PR against the repository's standards and the task's spec. It reruns the checks, posts its findings as a PR comment, and ends by writing one timeline event: `review | approve` or `review | changes`. GitHub does not let an account approve its own PR, and every Thread acts as the owner's account, so the verdict lives on the timeline. On `changes`, the Shuttle starts a fix-up Thread on the same branch; after two rounds of `changes` the PR goes to the owner as a digest question.
+
+## The merge rule
+
+Code in the server, run when a review Thread ends. It merges with `gh pr merge --squash --delete-branch` only if all of these hold:
+
+1. The `approve` event was written during that review run (the run's diff of what it wrote), and the review run is not the run that built the PR.
+2. `gh pr checks` is green: CI runs `bun test` and `bun run typecheck` on GitHub's machines (`.github/workflows/ci.yml`).
+3. `gh pr view --json mergeable` says it merges cleanly.
+4. No **protected path** changed: `server/permissions.ts`, `CLAUDE.md`, `AGENTS.md`, `plugins/`, `.claude/`, `.github/`, `package.json`, `bun.lock`, `scripts/e2e.ts`, and any ADR file that already exists on `main`. A new ADR is fine; a changed one reverses a decision.
+
+When any condition fails, the task goes to `review` with one question for the digest. Protected paths are the files that hold the constraints, the pipeline and the dependencies, so the pipeline can never loosen its own limits without the owner. No Thread ever runs `gh pr merge`: a rule in code cannot be talked into a merge.
+
+## Seeing merges
+
+When the board loads, and at most once a minute, the server runs `gh pr view --json state` for each task in `review` that names a PR. A PR the owner merged by hand moves its task to `done` with a comment; a closed one gets a question.
+
+## Running merged code
+
+Loom restarts itself; the owner does not click anything. After a merge, once no run is active, the server:
+
+1. **Checks the new code boots.** It starts `server/index.ts` from a worktree of the merged `origin/main`, on a spare port with a throwaway data directory, and waits for it to answer `GET /api/state`. The same boot test runs in `bun test`, so CI refuses a change that would not start.
+2. **Fast-forwards** its own checkout to `origin/main`.
+3. **Exits**, and launchd (`KeepAlive`) starts it again on the new code.
+
+A boot check that fails leaves the checkout and the running server as they were, stops the charter's starts and messages the owner at once. For the rare restart that fails after a passing check, the owner keeps a Claude Code automation outside Loom that restarts it.
+
+## As built
+
+Nothing of this page is built yet beyond what ADR 0028 already holds; the steps are on [roadmap.md](../roadmap.md#handing-development-to-the-shuttle). Decided in [ADR 0038](../../adr/0038-a-review-thread-reviews-and-the-server-merges.md).

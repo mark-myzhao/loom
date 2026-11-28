@@ -27,6 +27,7 @@ Five words carry the design. Each names something the owner sees or a cost they 
 | Ledger | The list of open work, computed from the files. | Feeds both the envelope and the board. |
 | Waiting on human | Tasks blocked on a person (assigned with a comment, an unanswered question, or Threads that ended without a report) and tasks to review. | The first group on the board ([states](threads/states.md)). |
 | Artifact | Anything the work reads or produces, one file each: a document, a link or a repository. | What a "source" and a registered repo were. See [The graph](graph.md). |
+| Charter | The owner's grant, in `config.json`, that lets the Shuttle start Threads on one project without asking, within a daily budget and a cap on live Threads ([develop/charter.md](develop/charter.md)). | Widens what the Shuttle may start for that project only; what merges stays a rule in code. |
 | Memory, Timeline | As defined in the data conventions. | A task's timeline is its edges in order, and says which Threads worked on it and what they wrote. |
 
 Left unnamed on purpose: warp, weft, heddle, selvedge, knot. They are good words with no job yet. "Coding agent" and "worker" retire from the UI in favour of Thread; `RunKind` in the code keeps its values.

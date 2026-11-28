@@ -30,15 +30,19 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0024](0024-layout-markers.md) | Documents get their look from a few layout markers the app draws | Accepted | Built |
 | [0025](0025-skills-a-thread-loads.md) | Threads load Loom's own skills from a plugin in the checkout | Accepted | Built |
 | [0026](0026-shuttle-writes-through-the-api.md) | The Shuttle changes Loom only through its API | Accepted; amended by 0031 | Built |
-| [0027](0027-shuttle-starts-a-thread-the-owner-asks-for.md) | The Shuttle starts a Thread the owner asks for, and the ask and generate errands retire | Accepted; amended by 0032 | Built |
-| [0028](0028-a-thread-opens-a-pull-request.md) | A Thread opens a pull request when its work is ready | Accepted | Built |
+| [0027](0027-shuttle-starts-a-thread-the-owner-asks-for.md) | The Shuttle starts a Thread the owner asks for, and the ask and generate errands retire | Accepted; amended by 0032 and 0036 | Built |
+| [0028](0028-a-thread-opens-a-pull-request.md) | A Thread opens a pull request when its work is ready | Accepted; amended by 0038 | Built |
 | [0029](0029-a-pin-is-artifact-metadata.md) | A pin is a line of the artifact's own metadata | Accepted | Built |
 | [0030](0030-shuttle-e2e-tests-under-a-token-budget.md) | The Shuttle's end-to-end tests run real Claude Code, on demand, under a token budget | Accepted | Built |
 | [0031](0031-shuttle-has-loom-tools-not-bash.md) | The Shuttle has a few wide Loom tools, and no Bash | Accepted; amended by 0035 | Built |
-| [0032](0032-a-thread-that-ends-wakes-the-shuttle.md) | A Thread that ends wakes the Shuttle, which may start only a follow-on the owner approved | Accepted | Built |
+| [0032](0032-a-thread-that-ends-wakes-the-shuttle.md) | A Thread that ends wakes the Shuttle, which may start only a follow-on the owner approved | Accepted; amended by 0036 | Built |
 | [0033](0033-estimate-unpriced-stretches.md) | A stretch Claude Code never priced gets a rough, rule-based estimate | Accepted | Built |
 | [0034](0034-a-comment-wakes-threads-only-with-at-loom.md) | An owner's task-page comment reaches or wakes a Thread only when it says @loom | Accepted | Built |
 | [0035](0035-shuttle-has-read-only-bash.md) | The Shuttle has Bash for read-only commands | Accepted | Built |
+| [0036](0036-shuttle-develops-loom-under-a-charter.md) | The Shuttle develops Loom under a charter | Accepted | Decided |
+| [0037](0037-loom-threads-write-only-inside-loom.md) | Loom's Threads write only inside Loom and run only safe Bash | Accepted | Decided |
+| [0038](0038-a-review-thread-reviews-and-the-server-merges.md) | A review Thread reviews and Loom's server merges | Accepted | Decided |
+| [0039](0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md) | The retro hears the owner's feedback and keeps a scoreboard | Accepted | Decided |
 
 ## Adding one
 

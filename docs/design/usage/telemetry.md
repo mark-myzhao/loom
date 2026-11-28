@@ -57,6 +57,24 @@ The report has five tables: views by route with median time on page; the 20 most
 | A kind of run that often ends failed or stopped | A prompt or permission that does not fit the work | `prompts.ts`, the allow-list |
 | The same click repeated within seconds | A control that did not respond visibly | The dashboard |
 
+## The retro's Feedback pass and scoreboard
+
+Under the charter ([develop/charter.md](../develop/charter.md), [ADR 0039](../../adr/0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md)) the daily retro does two more things, so Loom improves from what it already records. Neither is built yet.
+
+- **Feedback pass.** It greps the owner's lines in every Shuttle and Thread transcript since the last retro, the owner's notes, and the timeline comments signed `me`, for wishes ("I want", "can we", "why"), complaints, and questions asked twice. Each one no open task covers becomes a finding.
+- **Scoreboard.** Its run gets two Bash rules, `bun run usage 1` and `bun run telemetry 1`, and its artifact opens with one row per day, so trends show across retros:
+
+| Metric | Goal | Source |
+| --- | --- | --- |
+| Owner messages and owner writes per merged PR | attention | telemetry `api` by actor, Shuttle transcripts |
+| Owner time on the dashboard (sum of view `ms`) | attention | telemetry `view` |
+| Median wait from a Thread's end to the next step | attention | `reviewWaits` |
+| Cost per merged PR; Shuttle cost per owner message | cost | usage records |
+| Runs failed or stopped; refused tool calls per run | performance | `run.end`, transcripts |
+| `bun run e2e` total tokens, when run | cost | e2e report |
+
+The signals in the table above are the sources of feature proposals: a proposal cites the scoreboard row it should move, and the next retros check whether it did.
+
 ## Left out
 
 - **Text the owner or an agent wrote.** The task files hold it; copying it here would make a second, ungoverned copy.
