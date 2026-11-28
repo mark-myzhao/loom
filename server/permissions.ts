@@ -6,10 +6,14 @@ import { mkdirSync } from "node:fs";
 import { join, sep } from "node:path";
 import type { TimelineEvent } from "./types";
 
-/** Reader runs (ingest and automations): file tools and the web, no shell. */
+/**
+ * Reader runs (ingest and automations): file tools, the web and the read-only Claude Docs tools, no shell.
+ * A claude.ai artifact link is a Claude Doc, which WebFetch sees only as a placeholder.
+ */
 export const READER_PERMISSIONS = {
   permissionMode: "acceptEdits",
-  allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch"],
+  allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch",
+    "mcp__claude_ai_Claude_Docs__read", "mcp__claude_ai_Claude_Docs__guide"],
   // Leaving Bash off the allow-list is not enough: acceptEdits auto-approves read-only shell commands.
   disallowedTools: ["Bash"],
 };
