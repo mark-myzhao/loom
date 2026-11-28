@@ -26,8 +26,11 @@ while read -r line; do
 done
 `);
 chmodSync(fakeClaude, 0o755);
-// A stand-in for gh on the server's PATH: PR 1 is merged, PR 2 closed, any other open.
+// A stand-in for gh on the server's PATH: PR 1 is merged, PR 2 closed, any other open. For the merge
+// rule, PR 11's checks are red, 12 conflicts, 13 changes a protected file, 14 an ADR already on main;
+// any other PR is green, clean, adds an ADR and merges.
 const ghLog = join(data, "gh.log");
+const files = (path: string, changeType: string) => JSON.stringify({ mergeable: "MERGEABLE", files: [{ path, changeType }] });
 mkdirSync(join(data, "bin"));
 writeFileSync(join(data, "bin", "gh"), `#!/bin/sh
 printf '%s\\n' "$*" >> "${ghLog}"
@@ -35,6 +38,13 @@ case "$*" in
   "pr view "*/pull/1" --json state"*) echo MERGED;;
   "pr view "*/pull/2" --json state"*) echo CLOSED;;
   "pr view "*" --json state"*) echo OPEN;;
+  "pr checks "*/pull/11) exit 1;;
+  "pr checks "*) exit 0;;
+  "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
+  "pr view "*/pull/13" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
+  "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
+  "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
+  "pr merge "*" --squash --delete-branch") exit 0;;
   *) exit 1;;
 esac
 `);
@@ -44,7 +54,7 @@ writeFileSync(join(data, "config.json"), JSON.stringify({ claudeBin: fakeClaude 
 let server: ReturnType<typeof Bun.spawn> | undefined;
 async function start() {
   server = Bun.spawn(["bun", join(import.meta.dir, "index.ts")], {
-    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: data, PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
+    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: data, LOOM_CHECKOUT: join(data, "checkout"), PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
   });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${base}/state`).then((r) => r.ok, () => false)) return;
@@ -331,6 +341,84 @@ test("a task in review is done once every PR its report names is merged; a close
   await Bun.sleep(100);
   expect(readFileSync(ghLog, "utf8")).toBe(asked);
 });
+
+/**
+ * A task on Loom whose build Thread reported PR n, reviewed by a Thread that writes approve while it
+ * runs, or before it starts; answers with what Loom then wrote on the timeline. With `sameThread`,
+ * the report is signed with the reviewer's own address.
+ */
+async function review(n: number, { sameThread = false, early = false } = {}) {
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const t = await call("POST", "/projects/loom/tasks", { title: `PR ${n}`, status: "review" });
+  const event = (by: string, type: string, body: string) =>
+    appendFileSync(join(data, "projects", "loom", "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${by} | ${type} -->\n${body}\n`);
+  event(`${t.id}.${sameThread ? 1 : 9}`, "comment", `## Thread report\nOpened https://github.com/o/r/pull/${n}.`);
+  if (early) event(`${t.id}.1`, "review | approve", "Fine.");
+  const run = await call("POST", `/projects/loom/tasks/${t.id}/delegate`, { repoPath: mkdtempSync(join(tmpdir(), "loom-repo-")), instructions: `review PR #${n} SLOW` }, token);
+  await until(run.id, "running");
+  if (!early) event(`${t.id}.1`, "review | approve", "Fine.");
+  await until(run.id, "done");
+  const wrote = async () => (await call("GET", `/projects/loom/tasks/${t.id}`)).timeline.filter((e: any) => e.by === "loom" && e.type !== "status");
+  for (let i = 0; i < 100 && !(await wrote()).length; i++) await Bun.sleep(50);
+  return { id: t.id, wrote: await wrote(), task: (await call("GET", `/projects/loom/tasks/${t.id}`)).task };
+}
+
+test("the merge rule refuses a PR, with one question, unless a fresh review run approved it, CI is green, it merges and touches no protected path", async () => {
+  const refusals: [number, { sameThread?: boolean; early?: boolean }, string][] = [
+    [10, { sameThread: true }, "the review run is the run that built it"],
+    [10, { early: true }, "the review run wrote no approve"],
+    [11, {}, "its checks are not green"],
+    [12, {}, "it does not merge cleanly"],
+    [13, {}, "it changes protected paths: server/permissions.ts"],
+    [14, {}, "it changes protected paths: docs/adr/0001-first.md"],
+  ];
+  for (const [n, opts, why] of refusals) {
+    const { wrote, task } = await review(n, opts);
+    expect(task.status).toBe("review");
+    expect(wrote).toHaveLength(1);
+    expect(wrote[0]).toMatchObject({ type: "question", body: `Loom did not merge https://github.com/o/r/pull/${n}: ${why}. Merge it yourself, or say what to change.` });
+  }
+  expect(readFileSync(ghLog, "utf8")).not.toContain("pr merge");
+}, 60_000);
+
+/** Commits a server/index.ts to the scratch origin's main from a second clone. */
+function pushServer(source: string) {
+  const work = join(data, "work");
+  writeFileSync(join(work, "server", "index.ts"), source);
+  for (const cmd of [["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "change"], ["push", "-q", "origin", "HEAD:main"]])
+    expect(Bun.spawnSync(["git", ...cmd], { cwd: work }).success).toBe(true);
+}
+const head = (dir: string) => Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: dir }).stdout.toString().trim();
+
+test("after a merge Loom restarts on the new main only once it boots; a main that does not boot keeps the old server", async () => {
+  const [origin, work, checkout] = ["origin.git", "work", "checkout"].map((d) => join(data, d)) as [string, string, string];
+  Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin]);
+  Bun.spawnSync(["git", "clone", "-q", origin, work]);
+  mkdirSync(join(work, "server"));
+  const serves = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => Response.json({}) });\n`;
+  pushServer(serves);
+  Bun.spawnSync(["git", "clone", "-q", origin, checkout]);
+  const before = head(checkout);
+
+  pushServer(`throw new Error("broken on purpose");\n`);
+  const broken = await review(15);
+  expect(broken.task.status).toBe("done");
+  for (let i = 0; i < 200 && (await call("GET", `/projects/loom/tasks/${broken.id}`)).timeline.at(-1).type !== "question"; i++) await Bun.sleep(50);
+  const asked = (await call("GET", `/projects/loom/tasks/${broken.id}`)).timeline.at(-1);
+  expect(asked).toMatchObject({ by: "loom", type: "question" });
+  expect(asked.body).toStartWith("Loom kept running the old code: the merged main exited before it answered GET /api/state within 30 seconds (");
+  expect(asked.body).toContain("broken on purpose");
+  expect(head(checkout)).toBe(before);
+  expect(server!.exitCode).toBeNull();
+
+  pushServer(`// v2\n${serves}`);
+  const fixed = await review(16);
+  expect(fixed.wrote.at(-1).body).toBe(`Merged https://github.com/o/r/pull/16 on ${fixed.id}.1's approve.`);
+  const code = await Promise.race([server!.exited, Bun.sleep(30_000).then(() => "still running")]);
+  expect(code).toBe(0);
+  expect(head(checkout)).toBe(head(work));
+  await start();
+}, 90_000);
 
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */
 async function tool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
