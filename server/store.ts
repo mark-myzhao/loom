@@ -184,6 +184,7 @@ export function formatFrontmatter(data: Record<string, string | undefined>, body
 
 export const DEFAULT_FETCH_INSTRUCTIONS = `How to fetch sources:
 - Public links: WebFetch. To find current sources: WebSearch.
+- claude.ai .../artifact/... links are Claude Docs: read them with the Claude Docs read tool, never WebFetch.
 - Private sources (Slack, Google Docs, GitHub): an MCP tool for that service, if this session has one. It may be deferred: look for it with ToolSearch before concluding it is missing.
 - If a source cannot be fetched (no access, tool missing), do not guess its content. Say so in your final summary.`;
 
