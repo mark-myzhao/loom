@@ -47,6 +47,8 @@ Records written before tracking existed are filled in from their transcripts whe
 | A cheap model with a low cached share | Sub-agents that never reuse a prefix: usually fine, worth a look if their cost grows | none |
 | Cost per Shuttle run after step 2 of the [roadmap](../roadmap.md) | Whether swapping bobbins paid off | R2, R3 |
 
+Under the charter, the retro also writes a daily scoreboard from these records and from telemetry: cost per merged PR and Shuttle cost per owner message among its rows ([telemetry.md](telemetry.md#the-retros-feedback-pass-and-scoreboard)). The charter's `dailyUsd` is summed from the same run records ([develop/charter.md](../develop/charter.md)).
+
 ## Left out
 
 - **Per-turn and per-tool breakdowns.** The transcript has them; nothing yet needs them every day. Open the run from the Usage page when one run needs explaining.

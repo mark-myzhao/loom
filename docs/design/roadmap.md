@@ -37,6 +37,25 @@ Nine steps build the Shuttle and Threads design, each useful alone and small eno
 
 After step 2, two numbers say whether the Shuttle rules worked: the share of Shuttle input tokens served from cache, and Shuttle cost per owner message. After step 3, compare a Thread's peak context with T-009's 274K. Both are on the Usage page.
 
+## Handing development to the Shuttle
+
+The steps that hand Loom's development to the Shuttle ([develop/charter.md](develop/charter.md)), one PR each, in this order: the limits first, autonomy last. A step moves to "Built" above when it lands.
+
+| # | Step | Touches |
+| --- | --- | --- |
+| 1 | The owner's answers; branch protection on `main` | GitHub settings |
+| 2 | The `develop/` pages and ADRs 0036 to 0039 | `docs/` |
+| 3 | The permission lists in one file, no change in behaviour | `server/permissions.ts` |
+| 4 | Thread limits for project `loom`: `dontAsk`, path-scoped writes, the safe Bash list, the sandbox, `loom/.tmp`; checked live | `permissions.ts`, `.gitignore` |
+| 5 | Fresh base from `origin/main`; the ADR-number rule in the brief | `index.ts`, `prompts.ts` |
+| 6 | CI running `bun test` and `bun run typecheck` | `.github/workflows/ci.yml` |
+| 7 | Seeing merges | `index.ts` |
+| 8 | Review Thread: `code-review` skill, review brief, verdict events | `plugins/thread/`, `prompts.ts`, `conventions.md` |
+| 9 | The merge rule; the boot check and self-restart | `index.ts` |
+| 10 | `config.charter`, enforced by the server; the charter and wish lines in the Shuttle prompt | `store.ts`, `index.ts`, `prompts.ts`, `scripts/e2e.ts` |
+| 11 | Daily turn, digest, the retro's Feedback pass and scoreboard | `index.ts`, `prompts.ts`, the retro automation |
+| 12 | Hand over: the memory entries, and `charter` set in `config.json` by the owner | `config.json` |
+
 ## Left out of the first version
 
 Decided after the review, in [ADR 0014](../adr/0014-first-version-scope.md): swapping a warm bobbin at a context budget, the "slow" Thread state, the note sent when a task with a live Thread is edited, and artifact tabs on the task page.

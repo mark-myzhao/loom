@@ -1,6 +1,6 @@
 # 0028. A Thread opens a pull request when its work is ready
 
-- Status: Accepted
+- Status: Accepted; amended by 0038
 - Date: 2026-11-27
 - Implementation: Built
 - Design: [threads/dispatch.md](../design/threads/dispatch.md#skills-a-thread-loads)

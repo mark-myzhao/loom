@@ -21,6 +21,9 @@ Designs live here, one subject per file. Decisions live in [`../adr`](../adr/REA
 | | [threads/dispatch.md](threads/dispatch.md) | Dispatch and the Threads board; the skills a Thread loads |
 | | [threads/states.md](threads/states.md) | Task status; blocked assigned with a comment or derived; waiting on a human or a task; Thread state; the board as a view |
 | | [threads/notes.md](threads/notes.md) | Notes to a running Thread; the owner's controls over work in flight |
+| Develop | [develop/charter.md](develop/charter.md) | The charter under which the Shuttle develops Loom: budget, duties, what stays the owner's, the daily digest |
+| | [develop/pipeline.md](develop/pipeline.md) | Build, review and merge; the merge rule and protected paths; seeing merges; the self-restart; ADR numbers |
+| | [develop/constraints.md](develop/constraints.md) | The hard constraints' layers: Thread permissions, sandbox, temp files, branch protection, the safe Bash list |
 | Usage | [usage/tracking.md](usage/tracking.md) | How token usage is recorded, the Usage page, the retro report |
 | | [usage/telemetry.md](usage/telemetry.md) | Owner and agent actions logged locally: views, clicks, API writes, runs; the telemetry report |
 | Brand | [brand/marks.md](brand/marks.md) | The Shuttle and Thread marks, with SVG source |
