@@ -364,13 +364,15 @@ function board(): BoardRow[] {
   const rows: BoardRow[] = [];
   const all = store.listProjectSlugs().flatMap((slug) => {
     const tasks = store.listTasks(slug);
-    return tasks.filter((t) => t.id !== "T-000" && !isClosed(t.status)).map((t) => ({ slug, t, tasks }));
+    return tasks.filter((t) => !isClosed(t.status)).map((t) => ({ slug, t, tasks }));
   });
   all.sort((a, b) => a.t.priority.localeCompare(b.t.priority) || (a.t.due ?? "9999").localeCompare(b.t.due ?? "9999"));
   for (const { slug, t, tasks } of all) {
     const log = store.readTimeline(slug, t.id);
     const threads = threadsOf(slug, t.id, log);
     const block = store.blockOf(slug, t, tasks, log, threads);
+    // The project itself, T-000, is on the board only while it asks the owner (as when Loom cannot run a new main).
+    if (t.id === "T-000" && block?.on !== "human") continue;
     const last = threads.at(-1);
     const row = { project: slug, taskId: t.id, title: t.title, ...(last ? { address: last.address, runId: last.run.id } : {}) };
     const working = threads.filter(({ run }) => run.status === "running" || run.status === "queued");
@@ -669,8 +671,10 @@ async function mergeOnApprove(m: RunMeta) {
 
 /** The checkout this server runs from; a test points it at a scratch clone. */
 const CHECKOUT = process.env.LOOM_CHECKOUT || store.APP_ROOT;
-/** The task whose merge the server has yet to restart on. */
+/** The task whose merge the server restarts for, told if it cannot; a main moved outside any task tells the project's root. */
 let restartAfter: string | undefined;
+/** The origin/main the server could not run, so the tick neither retries nor tells the owner again until main moves. */
+let failedMain: string | undefined;
 /** The task whose merge failed its restart: the charter's starts stop until the owner restarts Loom. */
 let failedRestart: string | undefined;
 
@@ -713,23 +717,28 @@ async function bootCheck(): Promise<string | undefined> {
 }
 
 /**
- * After a merge, once no run is active: when the merged main boots, fast-forward this checkout and
- * exit, for launchd to start the server again on the new code. Otherwise keep running and ask the owner.
+ * Once no run is active and this checkout is behind origin/main, however main moved (Loom's merge, the
+ * owner's on GitHub): when the new main boots, fast-forward and exit, for launchd to start the server
+ * again on the new code. Otherwise keep running and ask the owner once.
  */
 async function restartOnMain() {
-  if (!restartAfter || hasLiveRuns()) return;
-  const [slug, id] = restartAfter.split("/") as [string, string];
+  if (hasLiveRuns() || !existsSync(join(CHECKOUT, ".git"))) return;
+  // Async with a limit: the tick fetches every minute, and a slow network must not stall the server.
+  await Bun.spawn(["git", "fetch", "-q", "origin"], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
+  const main = git("rev-parse", "origin/main");
+  if (!main || git("rev-list", "--count", "HEAD..origin/main") === "0") return void (restartAfter = undefined);
+  if (main === failedMain && !restartAfter) return;
+  const [slug, id] = (restartAfter ?? `${LOOM_PROJECT}/T-000`).split("/") as [string, string];
   restartAfter = undefined;
-  git("fetch", "origin");
-  if (git("rev-parse", "HEAD") === git("rev-parse", "origin/main")) return;
-  const failed = await bootCheck();
+  const onMain = git("symbolic-ref", "--short", "HEAD") === "main";
+  const failed = onMain ? await bootCheck() : `cannot be run: the checkout at ${CHECKOUT} is not on main`;
   // A run that started during the check would die with this server: try again once it ends.
   if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
-  const why = failed
-    ?? (git("symbolic-ref", "--short", "HEAD") !== "main" || git("merge", "--ff-only", "origin/main") === undefined
-      ? `booted, but the checkout at ${CHECKOUT} is not on main or cannot fast-forward to it` : undefined);
+  const why = failed ?? (git("merge", "--ff-only", "origin/main") === undefined ? `booted, but the checkout at ${CHECKOUT} cannot fast-forward to it` : undefined);
   if (why) {
-    failedRestart = `${slug}/${id}`;
+    failedMain = main;
+    // A checkout on a branch is a development server: it says so, but the charter's starts go on.
+    if (onMain) failedRestart = `${slug}/${id}`;
     store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom kept running the old code: the merged main ${why}. Fix main, or restart Loom by hand.` });
     return;
   }

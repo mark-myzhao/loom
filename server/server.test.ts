@@ -477,6 +477,8 @@ function pushServer(source: string) {
   for (const cmd of [["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "change"], ["push", "-q", "origin", "HEAD:main"]])
     expect(Bun.spawnSync(["git", ...cmd], { cwd: work }).success).toBe(true);
 }
+/** A server/index.ts that boots: it answers GET /api/state. */
+const serves = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => Response.json({}) });\n`;
 const head = (dir: string) => Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: dir }).stdout.toString().trim();
 
 test("after a merge Loom restarts on the new main only once it boots; a main that does not boot keeps the old server", async () => {
@@ -484,7 +486,6 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin]);
   Bun.spawnSync(["git", "clone", "-q", origin, work]);
   mkdirSync(join(work, "server"));
-  const serves = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => Response.json({}) });\n`;
   pushServer(serves);
   Bun.spawnSync(["git", "clone", "-q", origin, checkout]);
   const before = head(checkout);
@@ -508,6 +509,29 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   expect(head(checkout)).toBe(head(work));
   await start();
 }, 90_000);
+
+test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loom too; one that does not boot asks on the project", async () => {
+  const [work, checkout] = ["work", "checkout"].map((d) => join(data, d)) as [string, string];
+  const rootLog = () => readFileSync(join(data, "projects", "loom", "tasks", "T-000.log.md"), "utf8");
+  const before = head(checkout);
+  // No task names these merges: the minute tick, first 5 seconds after start, sees main move by itself.
+  pushServer(`throw new Error("merged by hand");\n`);
+  await stop();
+  await start();
+  for (let i = 0; i < 400 && !rootLog().includes("merged by hand"); i++) await Bun.sleep(100);
+  expect(rootLog()).toContain("| loom | question -->\nLoom kept running the old code: the merged main exited before it answered GET /api/state");
+  expect((await call("GET", "/state")).board.find((r: any) => r.project === "loom" && r.taskId === "T-000")).toMatchObject({ state: "asks" });
+  expect(head(checkout)).toBe(before);
+  expect(server!.exitCode).toBeNull();
+
+  pushServer(`// v3\n${serves}`);
+  await stop();
+  await start();
+  const code = await Promise.race([server!.exited, Bun.sleep(40_000).then(() => "still running")]);
+  expect(code).toBe(0);
+  expect(head(checkout)).toBe(head(work));
+  await start();
+}, 120_000);
 
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */
 async function tool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
