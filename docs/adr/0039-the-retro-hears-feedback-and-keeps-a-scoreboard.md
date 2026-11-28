@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-28
-- Implementation: Decided
+- Implementation: Built (handover step 11): Loom adds the two passes to the retro's prompt and the two Bash rules to its run
 - Design: [usage/telemetry.md](../design/usage/telemetry.md#the-retros-feedback-pass-and-scoreboard)
 
 ## Context

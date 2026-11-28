@@ -16,7 +16,7 @@ The two hard constraints are in [constraints.md](constraints.md): writes stay in
 ## The charter
 
 ```json
-"charter": { "project": "loom", "dailyUsd": 25, "threads": 2 }
+"charter": { "project": "loom", "dailyUsd": 25, "threads": 2, "retro": "<the retro automation's id>" }
 ```
 
 It lives in `config.json` because the Shuttle cannot write that file: the server refuses `PUT /api/config` without the owner's token. A memory entry or `SHUTTLE.md` could not hold it, because the Shuttle writes both.
@@ -63,4 +63,6 @@ Nothing else pings the owner, with two exceptions: CI red on `main` after a merg
 
 Built: the charter. `config.charter` is checked when the owner saves it. `delegate` marks a start the Shuttle makes on the charter's project as a charter run (`charter: true` in the run record). The server allows it in any Shuttle turn, woken or not, and refuses it with the reason when one of three things holds: a restart after a merge failed its boot check (until Loom restarts); today's charter runs, by local date of their start, cost `dailyUsd` or more; `threads` charter runs are queued or running. The owner's own starts are not charter runs and are never refused. The Shuttle prompt carries the charter's rules and the wish line only while a charter is set. `bun run e2e` has the cases "start-under-charter" and "refused-over-budget". Red CI on `main` does not stop the charter's starts yet, because Loom does not read CI on `main`.
 
-The rest of this page is not built yet; the steps and their order are on [roadmap.md](../roadmap.md#handing-development-to-the-shuttle). Decided in [ADR 0036](../../adr/0036-shuttle-develops-loom-under-a-charter.md).
+Built: the daily turn and the digest. `charter.retro` names the retro automation by id. When that run ends, done or failed, its completion hook marks the next woken turn as the daily one and wakes the Shuttle; if the Shuttle is mid-turn, the end of that turn wakes it. The daily turn's message says "the retro ended, so this is the daily turn", and adds "on a Monday" on Mondays. It resumes a warm session like any message. The charter section of the Shuttle prompt says what to do in it: triage the retro's findings, start the next tasks, start the Monday maintenance review, and end with the digest in the format above. The retro's own passes are in [usage/telemetry.md](../usage/telemetry.md#the-retros-feedback-pass-and-scoreboard). The first daily turn runs once the owner sets `charter` (handover step 12).
+
+Decided in [ADR 0036](../../adr/0036-shuttle-develops-loom-under-a-charter.md).

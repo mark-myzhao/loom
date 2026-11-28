@@ -24,6 +24,7 @@ Nine steps build the Shuttle and Threads design, each useful alone and small eno
 | Handover step 8: the review Thread, the `code-review` skill, the `review` verdict event | [develop/pipeline.md](develop/pipeline.md) |
 | Handover step 9: the merge rule in `permissions.ts`; the boot check and self-restart after a merge | [develop/pipeline.md](develop/pipeline.md) |
 | Handover step 10: `config.charter`, enforced by the server; the charter and wish lines in the Shuttle prompt; the two e2e cases | [develop/charter.md](develop/charter.md) |
+| Handover step 11: `charter.retro`; the retro's end starts the daily turn; the digest and the Monday review in the Shuttle prompt; the retro's Feedback pass, scoreboard and two Bash rules | [develop/charter.md](develop/charter.md), [usage/telemetry.md](usage/telemetry.md) |
 
 ## Build order
 
@@ -57,8 +58,8 @@ The steps that hand Loom's development to the Shuttle ([develop/charter.md](deve
 | 8 | Review Thread: `code-review` skill, review brief, verdict events | `plugins/thread/`, `prompts.ts`, `conventions.md` |
 | 9 | The merge rule; the boot check and self-restart | `index.ts` |
 | 10 | `config.charter`, enforced by the server; the charter and wish lines in the Shuttle prompt | `store.ts`, `index.ts`, `prompts.ts`, `scripts/e2e.ts` |
-| 11 | Daily turn, digest, the retro's Feedback pass and scoreboard | `index.ts`, `prompts.ts`, the retro automation |
-| 12 | Hand over: the memory entries, and `charter` set in `config.json` by the owner | `config.json` |
+| 11 | Daily turn, digest, the retro's Feedback pass and scoreboard | `index.ts`, `prompts.ts`, `permissions.ts` |
+| 12 | Hand over: the memory entries, and `charter` set in `config.json` by the owner, with `retro` naming the retro automation | `config.json` |
 
 ## Left out of the first version
 

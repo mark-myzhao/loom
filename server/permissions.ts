@@ -14,6 +14,18 @@ export const READER_PERMISSIONS = {
   disallowedTools: ["Bash"],
 };
 
+/**
+ * The charter's daily retro is a reader run that also reads usage and telemetry (ADR 0039); dontAsk
+ * refuses every other command, which acceptEdits would let through when read-only.
+ */
+export function retroPermissions(reader: { allowedTools: string[]; disallowedTools: string[] }) {
+  return {
+    permissionMode: "dontAsk",
+    allowedTools: [...reader.allowedTools, "Bash(bun run usage:*)", "Bash(bun run telemetry:*)"],
+    disallowedTools: reader.disallowedTools.filter((t) => t !== "Bash"),
+  };
+}
+
 /** Threads, unless config.agent overrides them. */
 export const THREAD_PERMISSIONS = {
   permissionMode: "auto",

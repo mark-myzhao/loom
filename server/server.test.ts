@@ -328,6 +328,33 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
   await until(started.split("run ")[1]!, "done");
 }, 30_000);
 
+test("the charter's retro may run bun run usage and telemetry, and its end starts the Shuttle's daily turn", async () => {
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const retro = await call("POST", "/automations", { name: "Retro", kind: "claude", run: "Review the runs." }, token);
+  const other = await call("POST", "/automations", { name: "Digest of links", kind: "claude", run: "Sum up the links." }, token);
+  await call("PUT", "/config", { charter: { project: "notes-demo", dailyUsd: 25, threads: 2, retro: retro.id } }, token);
+
+  // Another automation stays a reader run, with no Bash and no wake.
+  const plain = await call("POST", `/automations/${other.id}/run`, {}, token);
+  expect([plain.spec.permissionMode, plain.spec.disallowedTools]).toEqual(["acceptEdits", ["Bash"]]);
+  await until(plain.id, "done");
+
+  const run = await call("POST", `/automations/${retro.id}/run`, {}, token);
+  expect(run.spec.permissionMode).toBe("dontAsk");
+  expect(run.spec.allowedTools).toEqual(expect.arrayContaining(["Bash(bun run usage:*)", "Bash(bun run telemetry:*)"]));
+  expect(run.spec.disallowedTools).toEqual([]);
+  expect(readFileSync(join(data, "runs", `${run.id}.jsonl`), "utf8")).toContain("bun run usage 1");
+  await until(run.id, "done");
+  // The Shuttle's session is warm here, so the daily turn resumes it.
+  const shuttle = (await call("GET", "/state")).shuttle;
+  const transcript = () => readFileSync(join(data, "runs", `${shuttle.id}.jsonl`), "utf8");
+  for (let i = 0; i < 50 && !transcript().includes("this is the daily turn"); i++) await Bun.sleep(50);
+  expect(transcript()).toContain("The owner has not written: the retro ended, so this is the daily turn");
+  expect(transcript().match(/this is the daily turn/g)).toHaveLength(1);
+  await until(shuttle.id, "done");
+  await call("PUT", "/config", { charter: null }, token);
+}, 30_000);
+
 test("without the owner's token, task changes are signed by the Shuttle, and config, automations and deletes are refused", async () => {
   const p = await call("POST", "/projects", { name: "Signed" });
   const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Draft", comment: "from the call" });

@@ -59,7 +59,7 @@ The report has five tables: views by route with median time on page; the 20 most
 
 ## The retro's Feedback pass and scoreboard
 
-Under the charter ([develop/charter.md](../develop/charter.md), [ADR 0039](../../adr/0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md)) the daily retro does two more things, so Loom improves from what it already records. Neither is built yet.
+Under the charter ([develop/charter.md](../develop/charter.md), [ADR 0039](../../adr/0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md)) the daily retro does two more things, so Loom improves from what it already records. Loom adds both to the owner's own retro instructions in code (`automationPrompt` in `prompts.ts`) when the automation is the one `charter.retro` names, so they hold whatever those instructions say. That run is a reader run in `dontAsk` mode whose only Bash rules are these two (`retroPermissions` in `permissions.ts`); it runs in the data directory, so `bun run` finds Loom's `package.json` only while the data directory lies inside the app root, as it does by default.
 
 - **Feedback pass.** It greps the owner's lines in every Shuttle and Thread transcript since the last retro, the owner's notes, and the timeline comments signed `me`, for wishes ("I want", "can we", "why"), complaints, and questions asked twice. Each one no open task covers becomes a finding.
 - **Scoreboard.** Its run gets two Bash rules, `bun run usage 1` and `bun run telemetry 1`, and its artifact opens with one row per day, so trends show across retros:

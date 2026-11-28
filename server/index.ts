@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
-import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./permissions";
+import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
@@ -228,7 +228,11 @@ async function runAutomation(a: Automation): Promise<RunMeta> {
   const cwd = p ? store.projectDir(p.slug) : DATA;
   if (a.kind === "command") return startRun(init, { cwd, shell: true, permissionMode: "", allowedTools: [] }, a.run);
   const cfg = store.loadConfig();
-  return startRun(init, readerSpec(cfg, cwd), automationPrompt(cfg, a.run, p));
+  // The charter's retro also reads usage and telemetry, and its end starts the Shuttle's daily turn.
+  const retro = cfg.charter?.retro === a.id;
+  const spec = readerSpec(cfg, cwd);
+  return startRun(init, retro ? { ...spec, ...retroPermissions(cfg.reader) } : spec, automationPrompt(cfg, a.run, p, retro),
+    retro ? () => { dailyTurn = true; wakeShuttle(); } : undefined);
 }
 
 const needText = (v: unknown, what = "text"): string =>
@@ -423,10 +427,13 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
   writeShuttleSessions();
   const ended = listRuns().filter((r) => r.kind !== "shuttle" && r.endedAt && r.endedAt > (last?.endedAt ?? "")).slice(0, 10);
   woken = wake ? ended.filter((r) => r.kind === "task").map((r) => `${r.project}/${r.taskId}`) : undefined;
+  const daily = wake && dailyTurn;
+  if (wake) dailyTurn = false;
   const news = [
     ...(ended.length ? ["Since your last reply these runs ended:"] : []),
     ...ended.map((r) => `- run ${r.id} (${r.kind}, "${r.title}") ${r.status}${r.error ? `: ${firstLine(r.error, 200)}` : ""}`),
-    ...(wake ? ["The owner has not written: Loom woke you because these Threads ended."] : []),
+    ...(daily ? [`The owner has not written: the retro ended, so this is the daily turn${new Date().getDay() === 1 ? ", on a Monday" : ""}.`]
+      : wake ? ["The owner has not written: Loom woke you because these Threads ended."] : []),
   ];
   const cold = !last?.endedAt || Date.now() - Date.parse(last.endedAt) > CACHE_COLD_MS;
   if (last?.sessionId && fresh !== true && !cold) return sendMessage(last.id, [...news, "---", text].join("\n"), override);
@@ -456,22 +463,25 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
     systemPrompt: shuttlePrompt(cfg),
     ...(cfg.shuttleModel ? { model: cfg.shuttleModel } : {}),
   };
-  const run = startRun({ kind: "shuttle", title: `Shuttle: ${firstLine(text, 100) || "Threads ended"}` }, spec, envelope, undefined, override);
+  const run = startRun({ kind: "shuttle", title: `Shuttle: ${firstLine(text, 100) || (daily ? "Daily turn" : "Threads ended")}` }, spec, envelope, undefined, override);
   store.saveState({ shuttle: run.id });
   return run;
 }
 
 /** The tasks whose Threads ending woke the Shuttle's current turn; undefined in a turn the owner began. */
 let woken: string[] | undefined;
+/** The charter's retro ended: the Shuttle's next woken turn is the daily turn (ADR 0036). */
+let dailyTurn = false;
 
 /**
  * A Thread that ends, fails or asks gives the Shuttle a turn of its own, so its report reaches the
- * owner without them writing first. One that ends mid-turn waits for the turn to finish (ADR 0032).
+ * owner without them writing first, and so does the charter's retro. One that ends mid-turn waits for
+ * the turn to finish (ADR 0032).
  */
 function wakeShuttle() {
   const last = getRun(store.loadState().shuttle ?? "");
   if (last && (last.status === "queued" || last.status === "running")) return;
-  if (!listRuns().some((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""))) return;
+  if (!dailyTurn && !listRuns().some((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""))) return;
   talkToShuttle("", false, {}, true);
 }
 
