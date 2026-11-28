@@ -36,6 +36,25 @@ test("a Thread's brief is its task's neighbourhood: outlines, earlier Threads, m
   expect(brief).not.toContain(runId);
 });
 
+test("a Thread started to review PR #n gets the review brief: the code-review skill, one PR comment, a verdict event", () => {
+  const p = store.createProject("Review demo");
+  store.createTask(p.slug, { title: "Add the panel", status: "review" });
+  const task = store.readTask(p.slug, "T-001")!;
+  const brief = taskPrompt({ project: p, task, instructions: "review PR #42", worktree: true, ancestors: [], siblings: [] });
+  expect(brief).toContain("You review pull request #42 against this task; you do not change its code, commit or push.");
+  expect(brief).toContain("git switch --detach origin/<that branch>");
+  expect(brief).toContain("loom-thread:code-review skill. The fixed point is origin/main");
+  expect(brief).toContain("gh pr comment 42");
+  expect(brief).toContain('set frontmatter status back to "review"');
+  expect(brief).toContain("`<!-- event: <current ISO time> | T-001.1 | review | approve -->`");
+  expect(brief).toContain("`<!-- event: <current ISO time> | T-001.1 | review | changes -->`");
+  expect(brief).not.toContain("loom-thread:pr skill");
+  // Any other purpose builds.
+  const build = taskPrompt({ project: p, task, instructions: "fix the review comments", worktree: true, ancestors: [], siblings: [] });
+  expect(build).toContain("loom-thread:pr skill");
+  expect(build).not.toContain("| review | approve");
+});
+
 test("a document past about 8,000 tokens is marked Over length in GRAPH.md and the brief", () => {
   const p = store.createProject("Size demo");
   store.createTask(p.slug, { title: "Write" });
