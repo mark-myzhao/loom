@@ -54,7 +54,7 @@ export function loomThreadPermissions(appRoot: string, data: string) {
     permissionMode: "dontAsk",
     // An Edit rule covers Write too; "//" marks an absolute path.
     allowedTools: ["Read", "Glob", "Grep", "Skill", ...roots.map((r) => `Edit(/${r}/**)`), ...SAFE_BASH.map((c) => `Bash(${c}:*)`)],
-    settings: JSON.stringify({
+    settings: {
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
@@ -67,6 +67,6 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         network: { allowedDomains: ["github.com", "api.github.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
       },
       env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
-    }),
+    },
   };
 }

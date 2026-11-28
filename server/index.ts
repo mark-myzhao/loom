@@ -265,13 +265,21 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
   const instructions = typeof body.instructions === "string" ? body.instructions : undefined;
   const override = { model: MODELS.find((m) => m.value === body.model)?.value, effort: EFFORTS.find((e) => e === body.effort) };
 
+  const perms = slug === LOOM_PROJECT
+    ? loomThreadPermissions(store.APP_ROOT, DATA)
+    : { permissionMode: cfg.agent.permissionMode, allowedTools: cfg.agent.allowedTools, settings: undefined };
+  // A worktree branches from the remote's default branch, fetched first: Claude Code's own fetch gives
+  // up after a few seconds, and a Thread built on a stale main overlaps work already merged.
+  if (useWorktree) Bun.spawnSync(["git", "fetch", "origin"], { cwd: repoPath, timeout: 30_000, stdout: "ignore", stderr: "ignore" });
+  const settings = { ...perms.settings, ...(useWorktree ? { worktree: { baseRef: "fresh" } } : {}) };
+
   const spec: RunSpec = {
     cwd: repoPath,
     addDirs: [store.projectDir(slug)],
     pluginDirs: [join(import.meta.dir, "..", "plugins", "thread")],
-    ...(slug === LOOM_PROJECT
-      ? loomThreadPermissions(store.APP_ROOT, DATA)
-      : { permissionMode: cfg.agent.permissionMode, allowedTools: cfg.agent.allowedTools }),
+    permissionMode: perms.permissionMode,
+    allowedTools: perms.allowedTools,
+    ...(Object.keys(settings).length ? { settings } : {}),
     ...(cfg.agent.model ? { model: cfg.agent.model } : {}),
     ...(useWorktree ? { worktree: `dash-${taskId.toLowerCase()}-${store.randomId(4)}` } : {}),
   };
