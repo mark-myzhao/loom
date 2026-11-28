@@ -12,6 +12,7 @@ import {
   type GraphEdge, type GraphNode, type Priority, type Project, type ProjectStatus, type Repo, type RunMeta, type Section, type Source,
   type SourceKind, type Task, type TaskStatus, type TimelineEvent,
 } from "./types";
+import { READER_PERMISSIONS, THREAD_PERMISSIONS } from "./permissions";
 
 export const APP_ROOT = resolve(import.meta.dir, "..");
 export const DATA = resolve(process.env.DASH_DATA_DIR || join(APP_ROOT, "data"));
@@ -193,16 +194,12 @@ export const DEFAULT_CONFIG: Config = {
   shuttleModel: "claude-fable-5-2",
   reader: {
     model: "",
-    permissionMode: "acceptEdits",
-    allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch"],
-    // Leaving Bash off the allow-list is not enough: acceptEdits auto-approves read-only shell commands.
-    disallowedTools: ["Bash"],
+    ...READER_PERMISSIONS,
     fetchInstructions: DEFAULT_FETCH_INSTRUCTIONS,
   },
   agent: {
     model: "claude-opus-5-5",
-    permissionMode: "auto",
-    allowedTools: ["Read", "Write", "Edit", "Glob", "Grep"],
+    ...THREAD_PERMISSIONS,
     useWorktree: true,
   },
   telemetry: true,

@@ -229,6 +229,7 @@ function buildArgs(meta: RunMeta, { resume, override }: Job): string[] {
   }
   if (s.tools) args.push("--tools", s.tools.join(","));
   if (s.mcpConfig) args.push("--mcp-config", s.mcpConfig, "--strict-mcp-config");
+  if (s.settings) args.push("--settings", JSON.stringify(s.settings));
   if (s.disallowedTools?.length) args.push("--disallowedTools", s.disallowedTools.join(","));
   // Last, because it is variadic. The prompt goes over stdin, so it cannot be swallowed.
   if (s.allowedTools.length) args.push("--allowedTools", ...s.allowedTools);

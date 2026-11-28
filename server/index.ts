@@ -1,10 +1,11 @@
 // Routing, actions, automations and the watcher.
 
-import { existsSync, watch } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, rmSync, symlinkSync, watch } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
+import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
@@ -264,12 +265,21 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
   const instructions = typeof body.instructions === "string" ? body.instructions : undefined;
   const override = { model: MODELS.find((m) => m.value === body.model)?.value, effort: EFFORTS.find((e) => e === body.effort) };
 
+  const perms = slug === LOOM_PROJECT
+    ? loomThreadPermissions(store.APP_ROOT, DATA)
+    : { permissionMode: cfg.agent.permissionMode, allowedTools: cfg.agent.allowedTools, settings: undefined };
+  // A worktree branches from the remote's default branch, fetched first: Claude Code's own fetch gives
+  // up after a few seconds, and a Thread built on a stale main overlaps work already merged.
+  if (useWorktree) Bun.spawnSync(["git", "fetch", "origin"], { cwd: repoPath, timeout: 30_000, stdout: "ignore", stderr: "ignore" });
+  const settings = { ...perms.settings, ...(useWorktree ? { worktree: { baseRef: "fresh" } } : {}) };
+
   const spec: RunSpec = {
     cwd: repoPath,
     addDirs: [store.projectDir(slug)],
     pluginDirs: [join(import.meta.dir, "..", "plugins", "thread")],
-    permissionMode: cfg.agent.permissionMode,
-    allowedTools: cfg.agent.allowedTools,
+    permissionMode: perms.permissionMode,
+    allowedTools: perms.allowedTools,
+    ...(Object.keys(settings).length ? { settings } : {}),
     ...(cfg.agent.model ? { model: cfg.agent.model } : {}),
     ...(useWorktree ? { worktree: `dash-${taskId.toLowerCase()}-${store.randomId(4)}` } : {}),
   };
@@ -440,13 +450,8 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
 
   const spec: RunSpec = {
     cwd: DATA,
-    // It changes files only through Loom's tools (ADR 0031). Bash runs only the read-only commands
-    // listed; any other is refused (ADR 0035). No find, sed, awk, rg or git log: each can write a file or run a program.
-    permissionMode: "default",
-    tools: ["Read", "Glob", "Grep", "Bash"],
+    ...SHUTTLE_PERMISSIONS,
     mcpConfig: JSON.stringify({ mcpServers: { loom: { type: "http", url: `http://127.0.0.1:${PORT}/api/mcp` } } }),
-    allowedTools: ["Read", "Glob", "Grep", "mcp__loom",
-      ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status"].map((c) => `Bash(${c}:*)`)],
     systemPrompt: shuttlePrompt(cfg),
     ...(cfg.shuttleModel ? { model: cfg.shuttleModel } : {}),
   };
@@ -570,6 +575,134 @@ async function mcp(req: Request): Promise<Response> {
   }
 }
 
+// ---------- seeing merges ----------
+
+const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
+const prsCheckedAt = new Map<string, number>();
+
+/** Runs gh and answers with its trimmed output, or undefined when it fails. */
+async function gh(...args: string[]): Promise<string | undefined> {
+  const proc = Bun.spawn(["gh", ...args], { cwd: store.APP_ROOT, stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { ...process.env, GH_NO_UPDATE_NOTIFIER: "1" } });
+  const out = await new Response(proc.stdout).text();
+  return (await proc.exited) === 0 ? out.trim() : undefined;
+}
+
+/**
+ * Each task in review whose latest Thread report names PRs, at most once a minute: when all of them
+ * are merged, by Loom or by the owner's hand, it is done; one closed unmerged asks the owner.
+ */
+async function seeMerges() {
+  for (const slug of store.listProjectSlugs()) {
+    for (const t of store.listTasks(slug)) {
+      const key = `${slug}/${t.id}`;
+      if (t.status !== "review" || Date.now() - (prsCheckedAt.get(key) ?? 0) < 60_000) continue;
+      const log = store.readTimeline(slug, t.id);
+      const report = log.findLast((e) => e.type === "comment" && /^T-\d+\.\d+$/.test(e.by));
+      const prs = [...new Set(report?.body.match(PR_URL) ?? [])];
+      if (!prs.length) continue;
+      prsCheckedAt.set(key, Date.now());
+      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state", "-q", ".state")));
+      const closed = prs.filter((_, i) => states[i] === "CLOSED");
+      if (states.every((s) => s === "MERGED")) {
+        store.patchTask(slug, t.id, { status: "done", comment: `Merged: ${prs.join(", ")}` }, "loom");
+        if (slug === LOOM_PROJECT) restartAfter = key;
+      } else if (closed.length && !log.some((e) => e.type === "question" && e.by === "loom" && e.time > report!.time))
+        store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${closed.join(", ")} was closed without merging. Reopen it, or say how this task should end.` });
+    }
+  }
+}
+
+// ---------- the merge rule and running merged code ----------
+
+/**
+ * When a review Thread on Loom ends, the server merges its PR under the merge rule, or asks the owner
+ * why not. A `changes` verdict is left to the Shuttle, which starts a fix-up Thread.
+ */
+async function mergeOnApprove(m: RunMeta) {
+  const n = /^review PR #(\d+)\b/i.exec(m.purpose ?? "")?.[1];
+  if (m.kind !== "task" || m.project !== LOOM_PROJECT || !m.taskId || !n) return;
+  const [slug, id, reviewer] = [m.project, m.taskId, author(m)];
+  const log = store.readTimeline(slug, id);
+  if (log.findLast((e) => e.type === "review" && e.by === reviewer)?.detail === "changes") return;
+  const url = log.flatMap((e) => (e.type === "comment" && e.body.match(PR_URL)) || []).find((u) => u.endsWith(`/pull/${n}`));
+  const why = (await mergeRefusal(log, reviewer, m.createdAt, url, gh))
+    ?? ((await gh("pr", "merge", url!, "--squash", "--delete-branch")) === undefined ? "gh pr merge failed" : undefined);
+  if (why) {
+    store.patchTask(slug, id, { status: "review" }, "loom");
+    store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom did not merge ${url ?? `PR #${n}`}: ${why}. Merge it yourself, or say what to change.` });
+    return;
+  }
+  store.patchTask(slug, id, { status: "done", comment: `Merged ${url} on ${reviewer}'s approve.` }, "loom");
+  restartAfter = `${slug}/${id}`;
+}
+
+/** The checkout this server runs from; a test points it at a scratch clone. */
+const CHECKOUT = process.env.LOOM_CHECKOUT || store.APP_ROOT;
+/** The task whose merge the server has yet to restart on. */
+let restartAfter: string | undefined;
+
+const git = (...args: string[]) => {
+  const r = Bun.spawnSync(["git", ...args], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  return r.success ? r.stdout.toString().trim() : undefined;
+};
+
+/**
+ * Starts the merged origin/main from a worktree on a spare port with scratch data, and answers why
+ * it did not answer GET /api/state within 30 seconds, or undefined when it did.
+ */
+async function bootCheck(): Promise<string | undefined> {
+  const dir = mkdtempSync(join(tmpdir(), "loom-boot-"));
+  const data = mkdtempSync(join(tmpdir(), "loom-boot-data-"));
+  try {
+    if (git("worktree", "add", "--detach", dir, "origin/main") === undefined) return "could not be checked out";
+    // The packages the checkout has installed: a merge that changes them is the owner's (bun.lock is protected).
+    if (existsSync(join(CHECKOUT, "node_modules"))) symlinkSync(join(CHECKOUT, "node_modules"), join(dir, "node_modules"));
+    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    const proc = Bun.spawn(["bun", join(dir, "server", "index.ts")], {
+      cwd: dir, env: { ...process.env, PORT: String(port), DASH_DATA_DIR: data }, stdin: "ignore", stdout: "ignore", stderr: "pipe",
+    });
+    let up = false;
+    for (let i = 0; i < 300 && !up && proc.exitCode === null; i++) {
+      up = await fetch(`http://127.0.0.1:${port}/api/state`).then((r) => r.ok, () => false);
+      if (!up) await Bun.sleep(100);
+    }
+    const crashed = proc.exitCode !== null;
+    proc.kill();
+    const lines = (await new Response(proc.stderr).text()).split("\n").filter((l) => l.trim());
+    const err = firstLine(lines.find((l) => /error/i.test(l)) ?? lines.at(-1) ?? "", 200);
+    await proc.exited;
+    return up ? undefined : `${crashed ? "exited before it answered" : "did not answer"} GET /api/state within 30 seconds${err ? ` (${err})` : ""}`;
+  } finally {
+    git("worktree", "remove", "--force", dir);
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true });
+  }
+}
+
+/**
+ * After a merge, once no run is active: when the merged main boots, fast-forward this checkout and
+ * exit, for launchd to start the server again on the new code. Otherwise keep running and ask the owner.
+ */
+async function restartOnMain() {
+  if (!restartAfter || hasLiveRuns()) return;
+  const [slug, id] = restartAfter.split("/") as [string, string];
+  restartAfter = undefined;
+  git("fetch", "origin");
+  if (git("rev-parse", "HEAD") === git("rev-parse", "origin/main")) return;
+  const failed = await bootCheck();
+  // A run that started during the check would die with this server: try again once it ends.
+  if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
+  const why = failed
+    ?? (git("symbolic-ref", "--short", "HEAD") !== "main" || git("merge", "--ff-only", "origin/main") === undefined
+      ? `booted, but the checkout at ${CHECKOUT} is not on main or cannot fast-forward to it` : undefined);
+  if (why) {
+    store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom kept running the old code: the merged main ${why}. Fix main, or restart Loom by hand.` });
+    return;
+  }
+  console.log(`Restarting on ${git("rev-parse", "--short", "HEAD")}, merged for ${slug}/${id}`);
+  process.exit(0);
+}
+
 // ---------- daily schedule ----------
 
 const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -580,6 +713,7 @@ const markRan = (id: string) => store.saveState({ automationRan: { ...store.load
 /** Checked every minute, so a machine that slept through an automation's time still runs it, once per day. */
 function scheduleTick() {
   void pushIfDue().catch((e) => console.error("backup push:", (e as Error).message));
+  void restartOnMain().catch((e) => console.error("restart:", (e as Error).message));
   try {
     for (const a of store.listAutomations()) {
       if (!a.enabled || !a.time || hhmm() < a.time || store.loadState().automationRan?.[a.id] === store.today()) continue;
@@ -703,7 +837,10 @@ async function api(req: Request, url: URL): Promise<Response> {
   // The Shuttle is the only other caller of the task routes; Threads write their files (ADR 0026).
   const by = isOwner(req) ? "me" : "shuttle";
 
-  if (is("GET", "state")) return json(snapshot());
+  if (is("GET", "state")) {
+    void seeMerges().catch((e) => console.error("seeing merges:", (e as Error).message));
+    return json(snapshot());
+  }
   if (is("GET", "events"))
     return sse(req, (send) => {
       listeners.add(send);
@@ -859,6 +996,7 @@ initRuns(notify, {
   started: runStarted,
   finished: (m, lines) => {
     runFinished(m, lines);
+    void mergeOnApprove(m).then(restartOnMain).catch((e) => console.error("merge rule:", (e as Error).message));
     if (m.kind === "task" || m.kind === "shuttle") wakeShuttle();
   },
 });
