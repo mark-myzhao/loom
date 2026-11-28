@@ -78,11 +78,15 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         failIfUnavailable: true,
         autoAllowBashIfSandboxed: false,
         allowUnsandboxedCommands: false,
-        // Its nested Claude Code sessions write their own files under ~/.claude, which is the harness.
-        excludedCommands: ["bun run e2e"],
+        // Its nested Claude Code sessions write their own files under ~/.claude, which is the harness, and
+        // call the Anthropic API. An entry with no " *" matches only the bare command, without arguments.
+        excludedCommands: ["bun run e2e *"],
+        // gh, a Go program, verifies TLS through the system trust service, com.apple.trustd.agent.
+        enableWeakerNetworkIsolation: true,
         filesystem: { allowWrite: roots },
-        // The server's tests listen on a local port, and its file watcher needs FSEvents.
-        network: { allowedDomains: ["github.com", "api.github.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
+        // The server's tests listen on a local port, and its file watcher needs FSEvents. An excluded
+        // command still goes through the sandbox's proxy, so e2e's sessions need the API listed too.
+        network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
       },
       env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
     },

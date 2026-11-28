@@ -43,6 +43,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0037](0037-loom-threads-write-only-inside-loom.md) | Loom's Threads write only inside Loom and run only safe Bash | Accepted | Decided |
 | [0038](0038-a-review-thread-reviews-and-the-server-merges.md) | A review Thread reviews and Loom's server merges | Accepted | Decided |
 | [0039](0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md) | The retro hears the owner's feedback and keeps a scoreboard | Accepted | Decided |
+| [0040](0040-loom-makes-the-worktree-when-data-is-in-the-repo.md) | Loom makes a Thread's worktree when the data folder lies in the repository | Accepted | Built |
 
 ## Adding one
 

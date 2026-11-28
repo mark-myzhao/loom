@@ -8,12 +8,21 @@ import { isClosed, type Priority, type ProjectSnapshot, type RunMeta, type Snaps
 let ownerToken: Promise<string> | undefined;
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
-  ownerToken ??= fetch("/api/owner").then((r) => r.json()).then((d) => String(d.token ?? ""), () => "");
-  const res = await fetch(`/api${path}`, {
-    method,
-    headers: method === "GET" ? undefined : { "Content-Type": "application/json", "X-Loom-Owner": await ownerToken },
-    body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
-  });
+  const send = async () => {
+    ownerToken ??= fetch("/api/owner").then((r) => r.json()).then((d) => String(d.token ?? ""), () => "");
+    return fetch(`/api${path}`, {
+      method,
+      headers: method === "GET" ? undefined : { "Content-Type": "application/json", "X-Loom-Owner": await ownerToken },
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+    });
+  };
+  let res = await send();
+  // Each server start makes a new token, and Loom restarts itself after a merge while the page stays
+  // open: a refused change fetches the token again and is sent once more.
+  if (res.status === 403 && method !== "GET") {
+    ownerToken = undefined;
+    res = await send();
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data as any)?.error || `${res.status} ${res.statusText}`);
   return data as T;
