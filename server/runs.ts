@@ -11,6 +11,7 @@ export interface RunInit {
   kind: RunKind;
   title: string;
   purpose?: string;
+  charter?: boolean;
   project?: string;
   taskId?: string;
 }

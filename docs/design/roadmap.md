@@ -23,6 +23,7 @@ Nine steps build the Shuttle and Threads design, each useful alone and small eno
 | Handover step 7: seeing merges, with the `loom` author | [develop/pipeline.md](develop/pipeline.md) |
 | Handover step 8: the review Thread, the `code-review` skill, the `review` verdict event | [develop/pipeline.md](develop/pipeline.md) |
 | Handover step 9: the merge rule in `permissions.ts`; the boot check and self-restart after a merge | [develop/pipeline.md](develop/pipeline.md) |
+| Handover step 10: `config.charter`, enforced by the server; the charter and wish lines in the Shuttle prompt; the two e2e cases | [develop/charter.md](develop/charter.md) |
 
 ## Build order
 

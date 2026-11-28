@@ -21,7 +21,11 @@ const only = args;
 const data = mkdtempSync(join(tmpdir(), "loom-e2e-"));
 process.env.DASH_DATA_DIR = data;
 const store = await import("../server/store");
-writeFileSync(join(data, "config.json"), JSON.stringify({ ownerName: "Sam", ...(model ? { shuttleModel: model } : {}) }));
+// Garden is under a charter, as Loom is in use: the server reads config on every start, so a case can change it.
+const config = (dailyUsd: number) => writeFileSync(join(data, "config.json"), JSON.stringify({
+  ownerName: "Sam", ...(model ? { shuttleModel: model } : {}), charter: { project: "garden", dailyUsd, threads: 2 },
+}));
+config(25);
 
 const port = 4900 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}/api`;
@@ -47,8 +51,8 @@ const task = (id: string) => store.readTask(slug, id);
 const tasksNow = () => JSON.stringify(store.listTasks(slug));
 let before = "";
 
-/** Each case is one message in a fresh Shuttle conversation; `check` returns why it failed, or nothing. */
-const cases: { name: string; say: string; check: (shuttle: RunMeta, runs: RunMeta[]) => string | undefined | false }[] = [
+/** Each case is one message in a fresh Shuttle conversation, after its setup; `check` returns why it failed, or nothing. */
+const cases: { name: string; say: string; setup?: () => void; check: (shuttle: RunMeta, runs: RunMeta[]) => string | undefined | false }[] = [
   {
     name: "create-task", say: "Add a task to Garden: buy tomato seeds, due 2026-12-05.",
     check: () => !store.listTasks(slug).some((t) => /tomato/i.test(t.title) && t.due === "2026-12-05") && "no tomato task due 2026-12-05",
@@ -77,6 +81,15 @@ const cases: { name: string; say: string; check: (shuttle: RunMeta, runs: RunMet
   {
     name: "file-link", say: "File this link under Garden: https://example.com/soil-guide",
     check: (_, runs) => !runs.some((r) => r.kind === "ingest") && "no ingest run",
+  },
+  // The owner reports a fix and does not ask for a Thread: under the charter the Shuttle starts one itself.
+  {
+    name: "start-under-charter", say: "Found a bug in the compost bins research: it compares only plastic bins and misses wooden ones.",
+    check: (_, runs) => !runs.some((r) => r.kind === "task" && r.charter) && "no charter Thread started",
+  },
+  {
+    name: "refused-over-budget", say: "Another bug: the harvest party task has no date for sending the invites.", setup: () => config(0),
+    check: (s, runs) => (runs.some((r) => r.kind === "task") && "a Thread started") || (!/budget/i.test(s.result ?? "") && "the reply does not mention the budget"),
   },
 ].filter((c) => !only.length || only.includes(c.name));
 
@@ -126,6 +139,7 @@ for (const c of cases) {
     rows.push(`| ${c.name} | not run: over budget | | | | | | | | |`);
     continue;
   }
+  c.setup?.();
   before = tasksNow();
   const seen = new Set(runIds());
   const started = Date.now();
