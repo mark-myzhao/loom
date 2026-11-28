@@ -220,8 +220,11 @@ export interface Config {
   };
   /** Log views, clicks, API writes and runs to telemetry/ in the data directory. On unless false. */
   telemetry?: boolean;
-  /** Lets the Shuttle start Threads on one project's tasks without asking, within a daily budget and a cap on live Threads (ADR 0036). */
-  charter?: { project: string; dailyUsd: number; threads: number };
+  /**
+   * Lets the Shuttle start Threads on one project's tasks without asking, within a daily budget and a
+   * cap on live Threads (ADR 0036). `retro` is the id of the daily retro automation, whose end starts the daily turn.
+   */
+  charter?: { project: string; dailyUsd: number; threads: number; retro?: string };
 }
 
 /** Idle this long, the one-hour prompt cache is gone: a fresh Shuttle session costs less than a resume. */

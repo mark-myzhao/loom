@@ -1,5 +1,5 @@
 import { expect, setSystemTime, test } from "bun:test";
-import { SHUTTLE_TOOLS, shuttlePrompt } from "./prompts";
+import { automationPrompt, SHUTTLE_TOOLS, shuttlePrompt } from "./prompts";
 import { DEFAULT_CONFIG } from "./store";
 
 test("the Shuttle's system prompt does not change between messages", () => {
@@ -21,4 +21,12 @@ test("the charter's rules are in the Shuttle's prompt only when config has a cha
   const chartered = shuttlePrompt({ ...DEFAULT_CONFIG, charter: { project: "loom", dailyUsd: 25, threads: 2 } });
   expect(chartered).toContain("## The charter: project loom");
   expect(chartered).toContain("cost under $25 and fewer than 2 run");
+  expect(chartered).toContain("end with the digest");
+});
+
+test("only the charter's retro gets the Feedback pass and the scoreboard", () => {
+  expect(automationPrompt(DEFAULT_CONFIG, "Review the runs.")).not.toContain("Scoreboard");
+  const retro = automationPrompt(DEFAULT_CONFIG, "Review the runs.", undefined, true);
+  expect(retro).toContain("Review the runs.\n\nTwo more passes");
+  expect(retro).toContain("`bun run usage 1` and `bun run telemetry 1`");
 });
