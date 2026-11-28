@@ -52,9 +52,9 @@ chmodSync(join(data, "bin", "gh"), 0o755);
 writeFileSync(join(data, "config.json"), JSON.stringify({ claudeBin: fakeClaude }));
 
 let server: ReturnType<typeof Bun.spawn> | undefined;
-async function start() {
+async function start(dataDir = data) {
   server = Bun.spawn(["bun", join(import.meta.dir, "index.ts")], {
-    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: data, LOOM_CHECKOUT: join(data, "checkout"), PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
+    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: dataDir, LOOM_CHECKOUT: join(data, "checkout"), PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
   });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${base}/state`).then((r) => r.ok, () => false)) return;
@@ -235,9 +235,9 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   expect(spec.settings).toEqual({
     sandbox: {
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
-      excludedCommands: ["bun run e2e"],
+      excludedCommands: ["bun run e2e *"], enableWeakerNetworkIsolation: true,
       filesystem: { allowWrite: [app, data] },
-      network: { allowedDomains: ["github.com", "api.github.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
+      network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
     },
     env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
   });
@@ -267,6 +267,26 @@ test("a Thread's worktree branches from a freshly fetched origin/main", async ()
   expect(git(repo, "rev-parse", "origin/main")).toBe(git(origin, "rev-parse", "main"));
   expect(run.spec.settings).toEqual({ worktree: { baseRef: "fresh" } });
   expect(readFileSync(`${sent}.args`, "utf8")).toContain(`--settings {"worktree":{"baseRef":"fresh"}}`);
+
+  // With the data folder inside the repository, Loom makes the worktree, so the Thread may edit its task.
+  await stop();
+  const inside = join(repo, "data");
+  mkdirSync(inside);
+  writeFileSync(join(inside, "config.json"), JSON.stringify({ claudeBin: fakeClaude }));
+  await start(inside);
+  try {
+    const q = await call("POST", "/projects", { name: "Inside" });
+    const u = await call("POST", `/projects/${q.slug}/tasks`, { title: "Write my report" });
+    const owner = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+    const own = await call("POST", `/projects/${q.slug}/tasks/${u.id}/delegate`, { repoPath: repo, worktree: true }, owner.token);
+    await until(own.id, "done");
+    expect(own.spec.cwd).toStartWith(join(repo, ".claude", "worktrees", "dash-t-001-"));
+    expect([own.spec.worktree, own.spec.settings]).toEqual([undefined, undefined]);
+    expect(git(own.spec.cwd, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "main"));
+  } finally {
+    await stop();
+    await start();
+  }
 });
 
 test("a Thread that ends wakes the Shuttle, which may start only the follow-on the owner approved", async () => {
@@ -363,6 +383,22 @@ test("without the owner's token, task changes are signed by the Shuttle, and con
   expect(timeline.map((e: any) => e.by)).toEqual(["shuttle", "shuttle", "shuttle", "shuttle"]);
   for (const [method, path] of [["DELETE", `/projects/${p.slug}/tasks/${t.id}`], ["PUT", "/config"], ["POST", "/automations"]])
     expect((await call(method!, path!, {})).error).toBe("only the owner can do that");
+});
+
+test("the dashboard still saves Settings after Loom restarts with a new owner token", async () => {
+  const { api } = await import("../web/lib");
+  const real = globalThis.fetch;
+  // The page's relative calls, sent as the browser sends them from the dashboard.
+  globalThis.fetch = ((url: string, init?: RequestInit) => !url.startsWith("/") ? real(url, init)
+    : real(`http://127.0.0.1:${port}${url}`, { ...init, headers: { ...(init?.headers as object), "Sec-Fetch-Site": "same-origin" } })) as typeof fetch;
+  try {
+    await api("PUT", "/config", { ownerName: "Ada" });
+    await stop();
+    await start();
+    expect((await api<any>("PUT", "/config", { ownerName: "Sam" })).ownerName).toBe("Sam");
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("a task in review is done once every PR its report names is merged; a closed one asks the owner", async () => {

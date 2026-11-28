@@ -276,17 +276,23 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
   // A worktree branches from the remote's default branch, fetched first: Claude Code's own fetch gives
   // up after a few seconds, and a Thread built on a stale main overlaps work already merged.
   if (useWorktree) Bun.spawnSync(["git", "fetch", "origin"], { cwd: repoPath, timeout: 30_000, stdout: "ignore", stderr: "ignore" });
-  const settings = { ...perms.settings, ...(useWorktree ? { worktree: { baseRef: "fresh" } } : {}) };
+  const worktree = useWorktree ? `dash-${taskId.toLowerCase()}-${store.randomId(4)}` : undefined;
+  // Claude Code's own worktree refuses every edit in the main checkout, and so its task's files when the
+  // data folder lies in the repository, as Loom's does: Loom makes that worktree itself, alike.
+  const ownWorktree = worktree && DATA.startsWith(repoPath + sep) ? join(repoPath, ".claude", "worktrees", worktree) : undefined;
+  if (ownWorktree && Bun.spawnSync(["git", "worktree", "add", "-q", "-b", `worktree-${worktree}`, ownWorktree, "origin/HEAD"], { cwd: repoPath }).exitCode)
+    bad(`could not make the worktree ${ownWorktree}`);
+  const settings = { ...perms.settings, ...(worktree && !ownWorktree ? { worktree: { baseRef: "fresh" } } : {}) };
 
   const spec: RunSpec = {
-    cwd: repoPath,
+    cwd: ownWorktree ?? repoPath,
     addDirs: [store.projectDir(slug)],
     pluginDirs: [join(import.meta.dir, "..", "plugins", "thread")],
     permissionMode: perms.permissionMode,
     allowedTools: perms.allowedTools,
     ...(Object.keys(settings).length ? { settings } : {}),
     ...(cfg.agent.model ? { model: cfg.agent.model } : {}),
-    ...(useWorktree ? { worktree: `dash-${taskId.toLowerCase()}-${store.randomId(4)}` } : {}),
+    ...(worktree && !ownWorktree ? { worktree } : {}),
   };
   const prompt = taskPrompt({
     project: p, task, instructions, worktree: useWorktree,
