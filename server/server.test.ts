@@ -249,6 +249,13 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   await until(other.id, "done");
 });
 
+test("the Shuttle reads GitHub and cannot write to it", async () => {
+  const { SHUTTLE_PERMISSIONS } = await import("./permissions");
+  for (const rule of ["Bash(gh pr view:*)", "Bash(gh pr checks:*)", "Bash(gh run list:*)"]) expect(SHUTTLE_PERMISSIONS.allowedTools).toContain(rule);
+  const gh = SHUTTLE_PERMISSIONS.allowedTools.filter((r) => r.startsWith("Bash(gh "));
+  expect(gh.every((r) => /^Bash\(gh (pr view|pr list|pr checks|run list|run view):\*\)$/.test(r))).toBe(true);
+});
+
 test("a Thread's worktree branches from a freshly fetched origin/main", async () => {
   const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd }).stdout.toString().trim();
   const origin = mkdtempSync(join(tmpdir(), "loom-origin-"));

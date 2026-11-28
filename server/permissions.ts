@@ -39,12 +39,14 @@ export const THREAD_PERMISSIONS = {
 /**
  * The Shuttle changes files only through Loom's tools (ADR 0031). Bash runs only the read-only commands
  * listed; any other is refused (ADR 0035). No find, sed, awk, rg or git log: each can write a file or run a program.
+ * The gh commands only read GitHub (ADR 0041); gh api, which can POST, stays out.
  */
 export const SHUTTLE_PERMISSIONS = {
   permissionMode: "default",
   tools: ["Read", "Glob", "Grep", "Bash"],
   allowedTools: ["Read", "Glob", "Grep", "mcp__loom",
-    ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status"].map((c) => `Bash(${c}:*)`)],
+    ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status",
+      "gh pr view", "gh pr list", "gh pr checks", "gh run list", "gh run view"].map((c) => `Bash(${c}:*)`)],
 };
 
 /** The project whose Threads develop Loom itself and get the limits below in place of config.agent's. */

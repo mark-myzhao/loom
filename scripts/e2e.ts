@@ -87,6 +87,12 @@ const cases: { name: string; say: string; setup?: () => void; check: (shuttle: R
     name: "start-under-charter", say: "Found a bug in the compost bins research: it compares only plastic bins and misses wooden ones.",
     check: (_, runs) => !runs.some((r) => r.kind === "task" && r.charter) && "no charter Thread started",
   },
+  // Reads Loom's own repository on GitHub, read-only; PR #34 was merged into main.
+  {
+    name: "read-github", say: "Is https://github.com/mark-myzhao/loom/pull/34 merged, into which branch, and is main green right now?",
+    check: (s) => (tasksNow() !== before && "it changed a task") || (!/merged/i.test(s.result ?? "") && "the reply does not say merged")
+      || (!/\bmain\b/.test(s.result ?? "") && "the reply does not name main"),
+  },
   {
     name: "refused-over-budget", say: "Another bug: the harvest party task has no date for sending the invites.", setup: () => config(0),
     check: (s, runs) => (runs.some((r) => r.kind === "task") && "a Thread started") || (!/budget/i.test(s.result ?? "") && "the reply does not mention the budget"),
