@@ -11,7 +11,7 @@ Loom restarted on new code only after a merge it saw: its own merge under the ru
 
 ## Decision
 
-The minute tick runs `git fetch origin` and restarts Loom whenever its checkout is behind `origin/main`, however main moved, through the same boot check, fast-forward and exit. A merge Loom sees still triggers the check at once, and names the task to ask when the new main cannot run; a main moved outside any task asks on the project itself, `T-000`, which the board then shows. A main that cannot run is asked about once and not retried until main moves again.
+The minute tick runs `git fetch origin` and restarts Loom whenever its checkout is behind `origin/main`, however main moved, through the same boot check, fast-forward and exit. A merge Loom sees still triggers the check at once, and names the task to ask when the new main cannot run; a main moved outside any task asks on the project itself, `T-000`, which the board then shows. A main that cannot run is asked about once and not retried until main moves again. When a later main boots, Loom settles its open `T-000` question with a comment of its own before it restarts: a question Loom asked is answered by the owner's note or by Loom's later comment, so a problem that went away takes none of the owner's attention.
 
 ## Consequences
 

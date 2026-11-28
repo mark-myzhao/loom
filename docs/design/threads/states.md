@@ -55,7 +55,7 @@ Human comes first when a task is blocked both ways, since someone can act on it 
 | --- | --- |
 | queued | its run is `queued` |
 | running | its run is `running` |
-| asks | its latest `question` has no note from the owner after it |
+| asks | its latest `question` has no note from the owner after it (a question Loom asked is also settled by a later comment of Loom's) |
 | ended | its run finished |
 | failed | its run failed, was stopped or was interrupted, and no later Thread continues it |
 

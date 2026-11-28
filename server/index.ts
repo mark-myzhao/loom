@@ -677,6 +677,8 @@ let restartAfter: string | undefined;
 let failedMain: string | undefined;
 /** The task whose merge failed its restart: the charter's starts stop until the owner restarts Loom. */
 let failedRestart: string | undefined;
+/** A check of origin/main is under way. */
+let restarting = false;
 
 const git = (...args: string[]) => {
   const r = Bun.spawnSync(["git", ...args], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -722,28 +724,38 @@ async function bootCheck(): Promise<string | undefined> {
  * again on the new code. Otherwise keep running and ask the owner once.
  */
 async function restartOnMain() {
-  if (hasLiveRuns() || !existsSync(join(CHECKOUT, ".git"))) return;
-  // Async with a limit: the tick fetches every minute, and a slow network must not stall the server.
-  await Bun.spawn(["git", "fetch", "-q", "origin"], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
-  const main = git("rev-parse", "origin/main");
-  if (!main || git("rev-list", "--count", "HEAD..origin/main") === "0") return void (restartAfter = undefined);
-  if (main === failedMain && !restartAfter) return;
-  const [slug, id] = (restartAfter ?? `${LOOM_PROJECT}/T-000`).split("/") as [string, string];
-  restartAfter = undefined;
-  const onMain = git("symbolic-ref", "--short", "HEAD") === "main";
-  const failed = onMain ? await bootCheck() : `cannot be run: the checkout at ${CHECKOUT} is not on main`;
-  // A run that started during the check would die with this server: try again once it ends.
-  if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
-  const why = failed ?? (git("merge", "--ff-only", "origin/main") === undefined ? `booted, but the checkout at ${CHECKOUT} cannot fast-forward to it` : undefined);
-  if (why) {
-    failedMain = main;
-    // A checkout on a branch is a development server: it says so, but the charter's starts go on.
-    if (onMain) failedRestart = `${slug}/${id}`;
-    store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom kept running the old code: the merged main ${why}. Fix main, or restart Loom by hand.` });
-    return;
+  // The tick and every run's end both call this; one check at a time, or a main that fails asks twice.
+  if (restarting || hasLiveRuns() || !existsSync(join(CHECKOUT, ".git"))) return;
+  restarting = true;
+  try {
+    // Async with a limit: the tick fetches every minute, and a slow network must not stall the server.
+    await Bun.spawn(["git", "fetch", "-q", "origin"], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
+    const main = git("rev-parse", "origin/main");
+    if (!main || git("rev-list", "--count", "HEAD..origin/main") === "0") return void (restartAfter = undefined);
+    if (main === failedMain && !restartAfter) return;
+    const [slug, id] = (restartAfter ?? `${LOOM_PROJECT}/T-000`).split("/") as [string, string];
+    restartAfter = undefined;
+    const onMain = git("symbolic-ref", "--short", "HEAD") === "main";
+    const failed = onMain ? await bootCheck() : `cannot be run: the checkout at ${CHECKOUT} is not on main`;
+    // A run that started during the check would die with this server: try again once it ends.
+    if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
+    const why = failed ?? (git("merge", "--ff-only", "origin/main") === undefined ? `booted, but the checkout at ${CHECKOUT} cannot fast-forward to it` : undefined);
+    if (why) {
+      failedMain = main;
+      // A checkout on a branch is a development server: it says so, but the charter's starts go on.
+      if (onMain) failedRestart = `${slug}/${id}`;
+      store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom kept running the old code: the merged main ${why}. Fix main, or restart Loom by hand.` });
+      return;
+    }
+    const sha = git("rev-parse", "--short", "HEAD");
+    // The project's root asked about an earlier main that did not boot; this one does, so Loom settles it.
+    if (store.readTimeline(LOOM_PROJECT, "T-000").at(-1)?.body.startsWith("Loom kept running the old code"))
+      store.appendEvent(LOOM_PROJECT, "T-000", { by: "loom", type: "comment", body: `Loom restarted on ${sha}, so the question above is settled.` });
+    console.log(`Restarting on ${sha}, merged for ${slug}/${id}`);
+    process.exit(0);
+  } finally {
+    restarting = false;
   }
-  console.log(`Restarting on ${git("rev-parse", "--short", "HEAD")}, merged for ${slug}/${id}`);
-  process.exit(0);
 }
 
 // ---------- daily schedule ----------

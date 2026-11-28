@@ -510,6 +510,7 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   await start();
 }, 90_000);
 
+// Runs after the test above: it reuses that test's origin, work and checkout clones.
 test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loom too; one that does not boot asks on the project", async () => {
   const [work, checkout] = ["work", "checkout"].map((d) => join(data, d)) as [string, string];
   const rootLog = () => readFileSync(join(data, "projects", "loom", "tasks", "T-000.log.md"), "utf8");
@@ -530,7 +531,10 @@ test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loo
   const code = await Promise.race([server!.exited, Bun.sleep(40_000).then(() => "still running")]);
   expect(code).toBe(0);
   expect(head(checkout)).toBe(head(work));
+  // The main that boots settles the project's question: nothing is left for the owner to answer.
+  expect(rootLog()).toMatch(/\| loom \| comment -->\nLoom restarted on \w+, so the question above is settled\.\n$/);
   await start();
+  expect((await call("GET", "/state")).board.find((r: any) => r.project === "loom" && r.taskId === "T-000")).toBeUndefined();
 }, 120_000);
 
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */

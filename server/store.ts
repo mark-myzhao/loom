@@ -652,10 +652,13 @@ export function blockOf(slug: string, t: Task, tasks: Task[], log: TimelineEvent
   if (isClosed(t.status)) return undefined;
   const line = (s = "") => s.replace(/^#.*$/gm, "").trim().split("\n")[0]!.trim().slice(0, 200);
   if (t.status === "blocked") return { on: "human", state: "blocked", detail: line(log.findLast((e) => e.type === "comment")?.body) };
-  // The owner's note to the task, or to the Thread that asked, written after it answers a question.
+  // The owner's note to the task, or to the Thread that asked, written after it answers a question;
+  // Loom's own question is also settled by a later comment of Loom's (it saw the problem go away).
   const at = log.findLastIndex((e) => e.type === "question");
   const q = log[at];
-  if (q && !log.slice(at).some((e) => e.type === "note" && e.by === "me" && (!e.detail || e.detail === q.by)))
+  const answers = (e: TimelineEvent) =>
+    (e.type === "note" && e.by === "me" && (!e.detail || e.detail === q!.by)) || (q!.by === "loom" && e.by === "loom" && e.type === "comment");
+  if (q && !log.slice(at).some(answers))
     return { on: "human", state: "asks", detail: line(q.body) };
   // Reported work waits on the owner's review, not on other tasks.
   if (t.status === "review") return undefined;
