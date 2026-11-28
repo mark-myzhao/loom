@@ -4,6 +4,7 @@ import { afterAll, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { READ_ONLY } from "./permissions";
 
 const data = mkdtempSync(join(tmpdir(), "loom-test-"));
 const port = 4500 + Math.floor(Math.random() * 400);
@@ -208,6 +209,8 @@ test("while answering the owner, the Shuttle starts a Thread, signed by it, in t
   const p = await call("POST", "/projects", { name: "Survey" });
   const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Survey base models" });
   const shuttle = await call("POST", "/shuttle", { text: "SLOW start a Thread on the survey" });
+  expect(shuttle.spec.allowedTools).toEqual(expect.arrayContaining(READ_ONLY));
+  expect(shuttle.spec.tools).not.toContain("Write");
   await until(shuttle.id, "running");
   const run = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { instructions: "survey" });
   expect(run.spec.cwd).toBe(join(data, "projects", p.slug));
@@ -228,8 +231,10 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
 
   expect(spec.permissionMode).toBe("dontAsk");
   // The data directory lies outside the app root here, so it is named too.
-  expect(spec.allowedTools.filter((r: string) => !r.startsWith("Bash("))).toEqual(["Read", "Glob", "Grep", "Skill", `Edit(/${app}/**)`, `Edit(/${data}/**)`]);
-  for (const rule of ["Bash(git push origin:*)", "Bash(gh pr create:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)"]) expect(spec.allowedTools).toContain(rule);
+  expect(spec.allowedTools.filter((r: string) => /^(Edit|Write)/.test(r))).toEqual([`Edit(/${app}/**)`, `Edit(/${data}/**)`]);
+  expect(spec.allowedTools).toEqual(expect.arrayContaining(READ_ONLY));
+  for (const rule of ["Bash(git push origin:*)", "Bash(gh pr create:*)", "Bash(gh pr comment:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)"]) expect(spec.allowedTools).toContain(rule);
+  expect(spec.addDirs).toEqual([join(data, "projects", "loom"), app, data]);
   for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash", "git push --force"])
     expect(spec.allowedTools.some((r: string) => r.startsWith(`Bash(${left}`))).toBe(false);
   expect(spec.settings).toEqual({
@@ -237,7 +242,10 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
       excludedCommands: ["bun run e2e *"], enableWeakerNetworkIsolation: true,
       filesystem: { allowWrite: [app, data] },
-      network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
+      network: {
+        allowedDomains: ["github.com", "api.github.com", "api.anthropic.com", "*.actions.githubusercontent.com", "*.blob.core.windows.net"],
+        allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"],
+      },
     },
     env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
   });
@@ -246,6 +254,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   // Any other project's Thread keeps config.agent's permissions.
   const other = await call("POST", `/projects/notes-demo/tasks/T-001/delegate`, {}, token);
   expect([other.spec.permissionMode, other.spec.settings]).toEqual(["auto", undefined]);
+  expect(other.spec.allowedTools).toEqual(expect.arrayContaining(READ_ONLY));
   await until(other.id, "done");
 });
 
@@ -354,13 +363,15 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
   const other = await call("POST", "/automations", { name: "Digest of links", kind: "claude", run: "Sum up the links." }, token);
   await call("PUT", "/config", { charter: { project: "notes-demo", dailyUsd: 25, threads: 2, retro: retro.id } }, token);
 
-  // Another automation stays a reader run, with no Bash and no wake.
+  // Another automation stays a reader run: every read, Settings' "Bash" deny dropped, no usage and no wake.
+  await call("PUT", "/config", { reader: { disallowedTools: ["Bash"] } }, token);
   const plain = await call("POST", `/automations/${other.id}/run`, {}, token);
-  expect([plain.spec.permissionMode, plain.spec.disallowedTools]).toEqual(["acceptEdits", ["Bash"]]);
+  expect([plain.spec.permissionMode, plain.spec.disallowedTools]).toEqual(["acceptEdits", []]);
+  expect(plain.spec.allowedTools).toEqual(expect.arrayContaining(READ_ONLY));
+  expect(plain.spec.allowedTools).not.toContain("Bash(bun run usage:*)");
   await until(plain.id, "done");
 
   const run = await call("POST", `/automations/${retro.id}/run`, {}, token);
-  expect(run.spec.permissionMode).toBe("dontAsk");
   expect(run.spec.allowedTools).toEqual(expect.arrayContaining(["Bash(bun run usage:*)", "Bash(bun run telemetry:*)"]));
   expect(run.spec.disallowedTools).toEqual([]);
   expect(readFileSync(join(data, "runs", `${run.id}.jsonl`), "utf8")).toContain("bun run usage 1");
@@ -479,7 +490,7 @@ function pushServer(source: string) {
 }
 const head = (dir: string) => Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: dir }).stdout.toString().trim();
 
-test("after a merge Loom restarts on the new main only once it boots; a main that does not boot keeps the old server", async () => {
+test("after any merge Loom restarts on the new main only once it boots; a main that does not boot keeps the old server", async () => {
   const [origin, work, checkout] = ["origin.git", "work", "checkout"].map((d) => join(data, d)) as [string, string, string];
   Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin]);
   Bun.spawnSync(["git", "clone", "-q", origin, work]);
@@ -492,6 +503,7 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   pushServer(`throw new Error("broken on purpose");\n`);
   const broken = await review(15);
   expect(broken.task.status).toBe("done");
+  expect(broken.wrote[0].body).toBe(`Merged https://github.com/o/r/pull/15 on ${broken.id}.1's approve.`);
   for (let i = 0; i < 200 && (await call("GET", `/projects/loom/tasks/${broken.id}`)).timeline.at(-1).type !== "question"; i++) await Bun.sleep(50);
   const asked = (await call("GET", `/projects/loom/tasks/${broken.id}`)).timeline.at(-1);
   expect(asked).toMatchObject({ by: "loom", type: "question" });
@@ -500,9 +512,10 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   expect(head(checkout)).toBe(before);
   expect(server!.exitCode).toBeNull();
 
+  // A merge Loom never saw, such as the owner's by hand, restarts it too once a run ends.
   pushServer(`// v2\n${serves}`);
-  const fixed = await review(16);
-  expect(fixed.wrote.at(-1).body).toBe(`Merged https://github.com/o/r/pull/16 on ${fixed.id}.1's approve.`);
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("POST", `/projects/notes-demo/tasks/T-001/delegate`, {}, token);
   const code = await Promise.race([server!.exited, Bun.sleep(30_000).then(() => "still running")]);
   expect(code).toBe(0);
   expect(head(checkout)).toBe(head(work));

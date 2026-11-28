@@ -38,12 +38,13 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0032](0032-a-thread-that-ends-wakes-the-shuttle.md) | A Thread that ends wakes the Shuttle, which may start only a follow-on the owner approved | Accepted; amended by 0036 | Built |
 | [0033](0033-estimate-unpriced-stretches.md) | A stretch Claude Code never priced gets a rough, rule-based estimate | Accepted | Built |
 | [0034](0034-a-comment-wakes-threads-only-with-at-loom.md) | An owner's task-page comment reaches or wakes a Thread only when it says @loom | Accepted | Built |
-| [0035](0035-shuttle-has-read-only-bash.md) | The Shuttle has Bash for read-only commands | Accepted | Built |
+| [0035](0035-shuttle-has-read-only-bash.md) | The Shuttle has Bash for read-only commands | Accepted; amended by 0042 | Built |
 | [0036](0036-shuttle-develops-loom-under-a-charter.md) | The Shuttle develops Loom under a charter | Accepted | Decided |
-| [0037](0037-loom-threads-write-only-inside-loom.md) | Loom's Threads write only inside Loom and run only safe Bash | Accepted | Decided |
+| [0037](0037-loom-threads-write-only-inside-loom.md) | Loom's Threads write only inside Loom and run only safe Bash | Accepted; amended by 0042 | Decided |
 | [0038](0038-a-review-thread-reviews-and-the-server-merges.md) | A review Thread reviews and Loom's server merges | Accepted | Decided |
 | [0039](0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md) | The retro hears the owner's feedback and keeps a scoreboard | Accepted | Decided |
 | [0040](0040-loom-makes-the-worktree-when-data-is-in-the-repo.md) | Loom makes a Thread's worktree when the data folder lies in the repository | Accepted | Built |
+| [0042](0042-every-run-reads-freely-and-writes-what-it-needs.md) | Every run reads freely, and gets each write it needs | Accepted | Built |
 
 ## Adding one
 

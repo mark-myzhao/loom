@@ -7,25 +7,38 @@ import { join, sep } from "node:path";
 import type { TimelineEvent } from "./types";
 
 /**
- * Reader runs (ingest and automations): file tools, the web and the read-only Claude Docs tools, no shell.
+ * Reads every run gets, whatever Settings say (ADR 0042): the owner asked that reads not be limited.
+ * Each command writes no file and nothing to GitHub on its own, so it needs no sandbox; `git log`,
+ * `git diff`, `sort` and `uniq` can write a file (`--output`, `-o`), so only a sandboxed Thread has them.
+ */
+export const READ_ONLY = ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch",
+  "mcp__claude_ai_Claude_Docs__read", "mcp__claude_ai_Claude_Docs__guide",
+  ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "pwd", "du", "which", "date -u",
+    "git status", "git ls-files", "git rev-parse", "git merge-base", "git blame", "git cat-file",
+    "gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh pr status", "gh run list", "gh run view",
+    "gh issue list", "gh issue view", "gh repo view", "gh release list", "gh release view",
+    "gh workflow list", "gh workflow view", "gh search"].map((c) => `Bash(${c}:*)`)];
+
+/**
+ * Reader runs (ingest and automations): file tools, the web and the read-only Claude Docs tools.
  * A claude.ai artifact link is a Claude Doc, which WebFetch sees only as a placeholder.
  */
 export const READER_PERMISSIONS = {
   permissionMode: "acceptEdits",
   allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch",
     "mcp__claude_ai_Claude_Docs__read", "mcp__claude_ai_Claude_Docs__guide"],
-  // Leaving Bash off the allow-list is not enough: acceptEdits auto-approves read-only shell commands.
-  disallowedTools: ["Bash"],
+  disallowedTools: [] as string[],
 };
 
 /**
- * The charter's daily retro is a reader run that also reads usage and telemetry (ADR 0039); dontAsk
- * refuses every other command, which acceptEdits would let through when read-only.
+ * A reader run's lists from Settings, with every read added. A stored "Bash" deny, the old default,
+ * would refuse the read-only commands too, so it goes. The charter's daily retro also runs usage and
+ * telemetry (ADR 0039).
  */
-export function retroPermissions(reader: { allowedTools: string[]; disallowedTools: string[] }) {
+export function readerPermissions(reader: { allowedTools: string[]; disallowedTools: string[] }, retro = false) {
   return {
-    permissionMode: "dontAsk",
-    allowedTools: [...reader.allowedTools, "Bash(bun run usage:*)", "Bash(bun run telemetry:*)"],
+    allowedTools: [...new Set([...reader.allowedTools, ...READ_ONLY,
+      ...(retro ? ["Bash(bun run usage:*)", "Bash(bun run telemetry:*)"] : [])])],
     disallowedTools: reader.disallowedTools.filter((t) => t !== "Bash"),
   };
 }
@@ -37,25 +50,24 @@ export const THREAD_PERMISSIONS = {
 };
 
 /**
- * The Shuttle changes files only through Loom's tools (ADR 0031). Bash runs only the read-only commands
- * listed; any other is refused (ADR 0035). No find, sed, awk, rg or git log: each can write a file or run a program.
+ * The Shuttle changes files only through Loom's tools (ADR 0031) and reads freely (ADR 0042); any other
+ * command is refused (ADR 0035). No find, sed, awk, rg or git log: each can write a file or run a program.
  */
 export const SHUTTLE_PERMISSIONS = {
   permissionMode: "default",
-  tools: ["Read", "Glob", "Grep", "Bash"],
-  allowedTools: ["Read", "Glob", "Grep", "mcp__loom",
-    ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status"].map((c) => `Bash(${c}:*)`)],
+  tools: ["Read", "Glob", "Grep", "Bash", "WebFetch", "WebSearch"],
+  allowedTools: ["mcp__loom", ...READ_ONLY],
 };
 
 /** The project whose Threads develop Loom itself and get the limits below in place of config.agent's. */
 export const LOOM_PROJECT = "loom";
 
-/** The safe Bash list: given the sandbox, none of these writes outside the two folders or runs an arbitrary program. */
+/** The safe Bash list past the reads: given the sandbox, none of these writes outside the two folders or runs an arbitrary program. */
 const SAFE_BASH = [
-  "ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "pwd", "date -u", "sort", "uniq", "mkdir -p",
-  "git status", "git diff", "git log", "git show", "git add", "git commit", "git switch", "git branch", "git restore",
+  "sort", "uniq", "mkdir -p", "git diff", "git log", "git show", "git reflog show", "git worktree list",
+  "git add", "git commit", "git switch", "git branch", "git restore",
   "git mv", "git rm", "git merge --ff-only", "git rebase origin/main", "git fetch origin", "git push origin", "git push -u origin",
-  "gh pr create", "gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh pr comment", "gh pr edit",
+  "gh pr create", "gh pr comment", "gh pr edit", "gh pr ready",
   "bun test", "bun run typecheck", "bun run e2e", "bun run usage", "bun run telemetry",
 ];
 
@@ -70,8 +82,11 @@ export function loomThreadPermissions(appRoot: string, data: string) {
   mkdirSync(tmp, { recursive: true });
   return {
     permissionMode: "dontAsk",
+    // Working directories, so a read-only command may name any path in them: Claude Code refuses one
+    // outside them in dontAsk. Edit rights still come only from the Edit rules.
+    addDirs: roots,
     // An Edit rule covers Write too; "//" marks an absolute path.
-    allowedTools: ["Read", "Glob", "Grep", "Skill", ...roots.map((r) => `Edit(/${r}/**)`), ...SAFE_BASH.map((c) => `Bash(${c}:*)`)],
+    allowedTools: [...READ_ONLY, "Skill", ...roots.map((r) => `Edit(/${r}/**)`), ...SAFE_BASH.map((c) => `Bash(${c}:*)`)],
     settings: {
       sandbox: {
         enabled: true,
@@ -86,7 +101,11 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         filesystem: { allowWrite: roots },
         // The server's tests listen on a local port, and its file watcher needs FSEvents. An excluded
         // command still goes through the sandbox's proxy, so e2e's sessions need the API listed too.
-        network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
+        // `gh run view --log` follows a redirect to Actions' log storage.
+        network: {
+          allowedDomains: ["github.com", "api.github.com", "api.anthropic.com", "*.actions.githubusercontent.com", "*.blob.core.windows.net"],
+          allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"],
+        },
       },
       env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
     },

@@ -1,6 +1,6 @@
 # 0035. The Shuttle has Bash for read-only commands
 
-- Status: Accepted
+- Status: Accepted; amended by 0042
 - Date: 2026-11-28
 - Implementation: Built
 - Design: [shuttle/context.md](../design/shuttle/context.md#R7-The-Shuttles-permissions-are-an-allow-list)

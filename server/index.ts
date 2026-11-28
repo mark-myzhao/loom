@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
-import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
+import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, READ_ONLY, readerPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
@@ -202,12 +202,11 @@ function runFinished(m: RunMeta, lines: Record<string, any>[]) {
 
 const firstLine = (text: string, n: number) => (text.trim().split("\n")[0] ?? "").trim().slice(0, n);
 
-function readerSpec(cfg: Config, cwd: string): RunSpec {
+function readerSpec(cfg: Config, cwd: string, retro = false): RunSpec {
   return {
     cwd,
     permissionMode: cfg.reader.permissionMode,
-    allowedTools: cfg.reader.allowedTools,
-    disallowedTools: cfg.reader.disallowedTools,
+    ...readerPermissions(cfg.reader, retro),
     ...(cfg.reader.model ? { model: cfg.reader.model } : {}),
   };
 }
@@ -230,8 +229,7 @@ async function runAutomation(a: Automation): Promise<RunMeta> {
   const cfg = store.loadConfig();
   // The charter's retro also reads usage and telemetry, and its end starts the Shuttle's daily turn.
   const retro = cfg.charter?.retro === a.id;
-  const spec = readerSpec(cfg, cwd);
-  return startRun(init, retro ? { ...spec, ...retroPermissions(cfg.reader) } : spec, automationPrompt(cfg, a.run, p, retro),
+  return startRun(init, readerSpec(cfg, cwd, retro), automationPrompt(cfg, a.run, p, retro),
     retro ? () => { dailyTurn = true; wakeShuttle(); } : undefined);
 }
 
@@ -272,7 +270,7 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
 
   const perms = slug === LOOM_PROJECT
     ? loomThreadPermissions(store.APP_ROOT, DATA)
-    : { permissionMode: cfg.agent.permissionMode, allowedTools: cfg.agent.allowedTools, settings: undefined };
+    : { permissionMode: cfg.agent.permissionMode, allowedTools: [...new Set([...cfg.agent.allowedTools, ...READ_ONLY])], settings: undefined, addDirs: [] };
   // A worktree branches from the remote's default branch, fetched first: Claude Code's own fetch gives
   // up after a few seconds, and a Thread built on a stale main overlaps work already merged.
   if (useWorktree) Bun.spawnSync(["git", "fetch", "origin"], { cwd: repoPath, timeout: 30_000, stdout: "ignore", stderr: "ignore" });
@@ -286,7 +284,7 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
 
   const spec: RunSpec = {
     cwd: ownWorktree ?? repoPath,
-    addDirs: [store.projectDir(slug)],
+    addDirs: [store.projectDir(slug), ...perms.addDirs],
     pluginDirs: [join(import.meta.dir, "..", "plugins", "thread")],
     permissionMode: perms.permissionMode,
     allowedTools: perms.allowedTools,
@@ -464,6 +462,8 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
 
   const spec: RunSpec = {
     cwd: DATA,
+    // So its read-only commands may name Loom's code; it has no tool that edits there.
+    addDirs: [store.APP_ROOT],
     ...SHUTTLE_PERMISSIONS,
     mcpConfig: JSON.stringify({ mcpServers: { loom: { type: "http", url: `http://127.0.0.1:${PORT}/api/mcp` } } }),
     systemPrompt: shuttlePrompt(cfg),
@@ -669,10 +669,14 @@ async function mergeOnApprove(m: RunMeta) {
 
 /** The checkout this server runs from; a test points it at a scratch clone. */
 const CHECKOUT = process.env.LOOM_CHECKOUT || store.APP_ROOT;
-/** The task whose merge the server has yet to restart on. */
+/** The task whose merge the server has yet to restart on, to ask its owner if the restart fails. */
 let restartAfter: string | undefined;
 /** The task whose merge failed its restart: the charter's starts stop until the owner restarts Loom. */
 let failedRestart: string | undefined;
+/** The origin/main that did not boot, so the tick does not check it again every minute. */
+let failedMain: string | undefined;
+/** A boot check is under way: the tick and a run's end may both ask for one. */
+let checkingMain = false;
 
 const git = (...args: string[]) => {
   const r = Bun.spawnSync(["git", ...args], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -713,27 +717,35 @@ async function bootCheck(): Promise<string | undefined> {
 }
 
 /**
- * After a merge, once no run is active: when the merged main boots, fast-forward this checkout and
- * exit, for launchd to start the server again on the new code. Otherwise keep running and ask the owner.
+ * Once no run is active and origin/main has commits this checkout lacks, any merge, the owner's by hand
+ * included: when that main boots, fast-forward this checkout and exit, for launchd to start the server
+ * again on the new code. Otherwise keep running and ask the owner on the merged task, if Loom knows it.
  */
 async function restartOnMain() {
-  if (!restartAfter || hasLiveRuns()) return;
-  const [slug, id] = restartAfter.split("/") as [string, string];
-  restartAfter = undefined;
+  if (checkingMain || hasLiveRuns() || !existsSync(join(CHECKOUT, ".git"))) return;
   git("fetch", "origin");
-  if (git("rev-parse", "HEAD") === git("rev-parse", "origin/main")) return;
-  const failed = await bootCheck();
+  const main = git("rev-parse", "origin/main");
+  // A main that did not boot is checked again only for a merge Loom made, so that its task gets the question.
+  if (!main || (main === failedMain && !restartAfter) || git("merge-base", "--is-ancestor", "origin/main", "HEAD") !== undefined) return;
+  checkingMain = true;
+  const failed = await bootCheck().finally(() => { checkingMain = false; });
   // A run that started during the check would die with this server: try again once it ends.
-  if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
+  if (!failed && hasLiveRuns()) return;
   const why = failed
     ?? (git("symbolic-ref", "--short", "HEAD") !== "main" || git("merge", "--ff-only", "origin/main") === undefined
       ? `booted, but the checkout at ${CHECKOUT} is not on main or cannot fast-forward to it` : undefined);
+  const task = restartAfter;
+  restartAfter = undefined;
   if (why) {
-    failedRestart = `${slug}/${id}`;
-    store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom kept running the old code: the merged main ${why}. Fix main, or restart Loom by hand.` });
+    failedMain = main;
+    failedRestart = task ?? `origin/main ${main.slice(0, 7)}`;
+    const body = `Loom kept running the old code: the merged main ${why}. Fix main, or restart Loom by hand.`;
+    if (!task) return void console.error(body);
+    const [slug, id] = task.split("/") as [string, string];
+    store.appendEvent(slug, id, { by: "loom", type: "question", body });
     return;
   }
-  console.log(`Restarting on ${git("rev-parse", "--short", "HEAD")}, merged for ${slug}/${id}`);
+  console.log(`Restarting on ${git("rev-parse", "--short", "HEAD")}, merged for ${task ?? "a merge Loom did not see"}`);
   process.exit(0);
 }
 
