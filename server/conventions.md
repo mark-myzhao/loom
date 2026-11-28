@@ -153,7 +153,8 @@ The fields are timestamp, author, type, then an optional detail.
 
 - Authors: `me` (the owner), `claude` (a session that reads sources), `shuttle` (the
   Shuttle, Loom's resident agent), a Thread's address (`T-007.2`: the second coding agent
-  run on T-007), `agent` (any other agent, and Threads before they were numbered).
+  run on T-007), `agent` (any other agent, and Threads before they were numbered), `loom`
+  (Loom's server, for example when it sees a task's pull request merged).
 - Types: `created`, `comment`, `status` (`old -> new`), `field`
   (`priority: p2 -> p1`; `none` for an empty value), `run` (a Thread started or finished;
   a finish lists what it wrote), `note` (a message to the task's Threads, sent through Loom;

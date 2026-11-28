@@ -575,6 +575,41 @@ async function mcp(req: Request): Promise<Response> {
   }
 }
 
+// ---------- seeing merges ----------
+
+const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
+const prsCheckedAt = new Map<string, number>();
+
+/** Runs gh and answers with its trimmed output, or undefined when it fails. */
+async function gh(...args: string[]): Promise<string | undefined> {
+  const proc = Bun.spawn(["gh", ...args], { cwd: store.APP_ROOT, stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { ...process.env, GH_NO_UPDATE_NOTIFIER: "1" } });
+  const out = await new Response(proc.stdout).text();
+  return (await proc.exited) === 0 ? out.trim() : undefined;
+}
+
+/**
+ * Each task in review whose latest Thread report names PRs, at most once a minute: when all of them
+ * are merged, by Loom or by the owner's hand, it is done; one closed unmerged asks the owner.
+ */
+async function seeMerges() {
+  for (const slug of store.listProjectSlugs()) {
+    for (const t of store.listTasks(slug)) {
+      const key = `${slug}/${t.id}`;
+      if (t.status !== "review" || Date.now() - (prsCheckedAt.get(key) ?? 0) < 60_000) continue;
+      const log = store.readTimeline(slug, t.id);
+      const report = log.findLast((e) => e.type === "comment" && /^T-\d+\.\d+$/.test(e.by));
+      const prs = [...new Set(report?.body.match(PR_URL) ?? [])];
+      if (!prs.length) continue;
+      prsCheckedAt.set(key, Date.now());
+      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state", "-q", ".state")));
+      const closed = prs.filter((_, i) => states[i] === "CLOSED");
+      if (states.every((s) => s === "MERGED")) store.patchTask(slug, t.id, { status: "done", comment: `Merged: ${prs.join(", ")}` }, "loom");
+      else if (closed.length && !log.some((e) => e.type === "question" && e.by === "loom" && e.time > report!.time))
+        store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${closed.join(", ")} was closed without merging. Reopen it, or say how this task should end.` });
+    }
+  }
+}
+
 // ---------- daily schedule ----------
 
 const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -708,7 +743,10 @@ async function api(req: Request, url: URL): Promise<Response> {
   // The Shuttle is the only other caller of the task routes; Threads write their files (ADR 0026).
   const by = isOwner(req) ? "me" : "shuttle";
 
-  if (is("GET", "state")) return json(snapshot());
+  if (is("GET", "state")) {
+    void seeMerges().catch((e) => console.error("seeing merges:", (e as Error).message));
+    return json(snapshot());
+  }
   if (is("GET", "events"))
     return sse(req, (send) => {
       listeners.add(send);

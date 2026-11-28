@@ -1,7 +1,7 @@
 // Runs the real server on a scratch data directory, with a stand-in for the claude binary.
 
 import { afterAll, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,12 +26,25 @@ while read -r line; do
 done
 `);
 chmodSync(fakeClaude, 0o755);
+// A stand-in for gh on the server's PATH: PR 1 is merged, PR 2 closed, any other open.
+const ghLog = join(data, "gh.log");
+mkdirSync(join(data, "bin"));
+writeFileSync(join(data, "bin", "gh"), `#!/bin/sh
+printf '%s\\n' "$*" >> "${ghLog}"
+case "$*" in
+  "pr view "*/pull/1" --json state"*) echo MERGED;;
+  "pr view "*/pull/2" --json state"*) echo CLOSED;;
+  "pr view "*" --json state"*) echo OPEN;;
+  *) exit 1;;
+esac
+`);
+chmodSync(join(data, "bin", "gh"), 0o755);
 writeFileSync(join(data, "config.json"), JSON.stringify({ claudeBin: fakeClaude }));
 
 let server: ReturnType<typeof Bun.spawn> | undefined;
 async function start() {
   server = Bun.spawn(["bun", join(import.meta.dir, "index.ts")], {
-    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: data }, stdout: "ignore", stderr: "inherit",
+    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: data, PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
   });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${base}/state`).then((r) => r.ok, () => false)) return;
@@ -287,6 +300,36 @@ test("without the owner's token, task changes are signed by the Shuttle, and con
   expect(timeline.map((e: any) => e.by)).toEqual(["shuttle", "shuttle", "shuttle", "shuttle"]);
   for (const [method, path] of [["DELETE", `/projects/${p.slug}/tasks/${t.id}`], ["PUT", "/config"], ["POST", "/automations"]])
     expect((await call(method!, path!, {})).error).toBe("only the owner can do that");
+});
+
+test("a task in review is done once every PR its report names is merged; a closed one asks the owner", async () => {
+  const p = await call("POST", "/projects", { name: "Merges" });
+  const ids: string[] = [];
+  for (const prs of [[1], [1, 2], [3]]) {
+    const t = await call("POST", `/projects/${p.slug}/tasks`, { title: `PRs ${prs}`, status: "review" });
+    const urls = prs.map((n) => `https://github.com/o/r/pull/${n}`).join(" and ");
+    appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened ${urls}.\n`);
+    ids.push(t.id);
+  }
+  const detail = (id: string) => call("GET", `/projects/${p.slug}/tasks/${id}`);
+  await call("GET", "/state");
+  // The tasks are checked in turn, so gh asked about the last one's PR once the others are settled.
+  for (let i = 0; i < 100 && !(existsSync(ghLog) && readFileSync(ghLog, "utf8").includes("pull/3")); i++) await Bun.sleep(50);
+
+  const merged = await detail(ids[0]!);
+  expect(merged.task.status).toBe("done");
+  expect(merged.timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/1" });
+  const closed = await detail(ids[1]!);
+  expect(closed.task.status).toBe("review");
+  expect(closed.timeline.at(-1)).toMatchObject({ by: "loom", type: "question" });
+  expect(closed.timeline.at(-1).body).toStartWith("https://github.com/o/r/pull/2 was closed without merging");
+  expect((await detail(ids[2]!)).task.status).toBe("review");
+
+  // Within the minute, loading the board asks gh nothing again.
+  const asked = readFileSync(ghLog, "utf8");
+  await call("GET", "/state");
+  await Bun.sleep(100);
+  expect(readFileSync(ghLog, "utf8")).toBe(asked);
 });
 
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */

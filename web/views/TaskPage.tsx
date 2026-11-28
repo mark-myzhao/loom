@@ -6,7 +6,7 @@ import { DateInput, Select } from "../controls";
 import { editable, Empty, Markdown, ModelPick, Progress, RunRow, StatusChip, TaskRow } from "../ui";
 import { ArtifactRows, ArtifactsHead } from "./Project";
 
-const AUTHOR: Record<string, string> = { me: "You", claude: "Claude", agent: "Agent", shuttle: "Shuttle" };
+const AUTHOR: Record<string, string> = { me: "You", claude: "Claude", agent: "Agent", shuttle: "Shuttle", loom: "Loom" };
 
 function Event({ ev, slug }: { ev: TimelineEvent; slug: string }) {
   const { openRun } = useApp();
