@@ -27,8 +27,8 @@ done
 `);
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged, PR 2 closed, any other open. For the merge
-// rule, PR 11's checks are red, 12 conflicts, 13 changes a protected file, 14 an ADR already on main;
-// any other PR is green, clean, adds an ADR and merges.
+// rule, PR 11's checks are red, 12 conflicts, 13 changes a protected file, 14 an ADR already on main,
+// 19 answers with what is not JSON; any other PR is green, clean, adds an ADR and merges.
 const ghLog = join(data, "gh.log");
 const files = (path: string, changeType: string) => JSON.stringify({ mergeable: "MERGEABLE", files: [{ path, changeType }] });
 mkdirSync(join(data, "bin"));
@@ -43,6 +43,7 @@ case "$*" in
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
   "pr view "*/pull/13" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
   "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
+  "pr view "*/pull/19" --json mergeable,files") echo 'not json';;
   "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
   "pr merge "*" --squash --delete-branch") exit 0;;
   *) exit 1;;
@@ -460,12 +461,15 @@ test("the merge rule refuses a PR, with one question, unless a fresh review run 
     [12, {}, "it does not merge cleanly"],
     [13, {}, "it changes protected paths: server/permissions.ts"],
     [14, {}, "it changes protected paths: docs/adr/0001-first.md"],
+    [19, {}, "one of its checks errored ("],
   ];
   for (const [n, opts, why] of refusals) {
     const { wrote, task } = await review(n, opts);
     expect(task.status).toBe("review");
     expect(wrote).toHaveLength(1);
-    expect(wrote[0]).toMatchObject({ type: "question", body: `Loom did not merge https://github.com/o/r/pull/${n}: ${why}. Merge it yourself, or say what to change.` });
+    expect(wrote[0]).toMatchObject({ type: "question" });
+    expect(wrote[0].body).toStartWith(`Loom did not merge https://github.com/o/r/pull/${n}: ${why}`);
+    expect(wrote[0].body).toEndWith(". Merge it yourself, or say what to change.");
   }
   expect(readFileSync(ghLog, "utf8")).not.toContain("pr merge");
 }, 60_000);

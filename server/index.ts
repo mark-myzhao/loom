@@ -658,7 +658,8 @@ async function mergeOnApprove(m: RunMeta) {
   const log = store.readTimeline(slug, id);
   if (log.findLast((e) => e.type === "review" && e.by === reviewer)?.detail === "changes") return;
   const url = log.flatMap((e) => (e.type === "comment" && e.body.match(PR_URL)) || []).find((u) => u.endsWith(`/pull/${n}`));
-  const why = (await mergeRefusal(log, reviewer, m.createdAt, url, gh))
+  // A check that errors (gh missing, output not JSON) refuses, so the owner hears of it.
+  const why = (await mergeRefusal(log, reviewer, m.createdAt, url, gh).catch((e) => `one of its checks errored (${(e as Error).message})`))
     ?? ((await gh("pr", "merge", url!, "--squash", "--delete-branch")) === undefined ? "gh pr merge failed" : undefined);
   if (why) {
     store.patchTask(slug, id, { status: "review" }, "loom");
