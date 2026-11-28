@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
-import { SHUTTLE_PERMISSIONS } from "./permissions";
+import { LOOM_PROJECT, loomThreadPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
@@ -269,8 +269,9 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
     cwd: repoPath,
     addDirs: [store.projectDir(slug)],
     pluginDirs: [join(import.meta.dir, "..", "plugins", "thread")],
-    permissionMode: cfg.agent.permissionMode,
-    allowedTools: cfg.agent.allowedTools,
+    ...(slug === LOOM_PROJECT
+      ? loomThreadPermissions(store.APP_ROOT, DATA)
+      : { permissionMode: cfg.agent.permissionMode, allowedTools: cfg.agent.allowedTools }),
     ...(cfg.agent.model ? { model: cfg.agent.model } : {}),
     ...(useWorktree ? { worktree: `dash-${taskId.toLowerCase()}-${store.randomId(4)}` } : {}),
   };
