@@ -21,6 +21,8 @@ Nine steps build the Shuttle and Threads design, each useful alone and small eno
 | Telemetry: views, clicks, API writes by actor and runs in `telemetry/`, out of the snapshots; the Activity section of the Usage page, `bun run telemetry` | [usage/telemetry.md](usage/telemetry.md) |
 | Task status: five stored statuses, `doing` migrated to `in-progress`, blocked assigned with a comment or derived, `after`, the board's four groups, Block and Unblock | [threads/states.md](threads/states.md) |
 | Handover step 7: seeing merges, with the `loom` author | [develop/pipeline.md](develop/pipeline.md) |
+| Handover step 8: the review Thread, the `code-review` skill, the `review` verdict event | [develop/pipeline.md](develop/pipeline.md) |
+| Handover step 9: the merge rule in `permissions.ts`; the boot check and self-restart after a merge | [develop/pipeline.md](develop/pipeline.md) |
 
 ## Build order
 

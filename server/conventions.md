@@ -159,7 +159,9 @@ The fields are timestamp, author, type, then an optional detail.
   (`priority: p2 -> p1`; `none` for an empty value), `run` (a Thread started or finished;
   a finish lists what it wrote), `note` (a message to the task's Threads, sent through Loom;
   the detail names the Thread it was for, if one), `question` (a Thread asks the owner one
-  question; the owner's next note answers it).
+  question; the owner's next note answers it), `review` (`approve` or `changes`: a review
+  Thread's verdict on the pull request it was started to review, with the worst finding as
+  its body).
 - Only ever append. Never rewrite or reorder earlier entries.
 - When Loom started your session, append only a `comment` to each existing task you
   change, saying what changed and why; the app records `created`, `status` and `field`
