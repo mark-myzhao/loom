@@ -680,6 +680,8 @@ let failedMain: string | undefined;
 let failedRestart: string | undefined;
 /** A check of origin/main is under way. */
 let restarting = false;
+/** Set by the LaunchAgent scripts/launchd.sh writes: only then does an exit start Loom again, on the new code. */
+const SUPERVISED = !!process.env.LOOM_SUPERVISOR;
 
 const git = (...args: string[]) => {
   const r = Bun.spawnSync(["git", ...args], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -722,7 +724,7 @@ async function bootCheck(): Promise<string | undefined> {
 /**
  * Once no run is active and this checkout is behind origin/main, however main moved (Loom's merge, the
  * owner's on GitHub): when the new main boots, fast-forward and exit, for launchd to start the server
- * again on the new code. Otherwise keep running and ask the owner once.
+ * again on the new code. Otherwise, or with no launchd to start it, keep running and ask the owner once.
  */
 async function restartOnMain() {
   // The tick and every run's end both call this; one check at a time, or a main that fails asks twice.
@@ -741,7 +743,9 @@ async function restartOnMain() {
     const failed = onMain ? await bootCheck() : `cannot be run: the checkout at ${CHECKOUT} is not on main`;
     // A run that started during the check would die with this server: try again once it ends.
     if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
-    const why = failed ?? (git("merge", "--ff-only", "origin/main") === undefined ? `booted, but the checkout at ${CHECKOUT} cannot fast-forward to it` : undefined);
+    // Unsupervised, an exit would stop Loom for good: keep the old code running and ask instead.
+    const why = failed ?? (git("merge", "--ff-only", "origin/main") === undefined ? `booted, but the checkout at ${CHECKOUT} cannot fast-forward to it`
+      : SUPERVISED ? undefined : "is checked out, but no launchd service starts Loom again after it exits (scripts/launchd.sh install adds one)");
     if (why) {
       failedMain = main;
       // A checkout on a branch is a development server: it says so, but the charter's starts go on.

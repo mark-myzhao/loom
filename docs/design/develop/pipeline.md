@@ -35,7 +35,7 @@ Loom restarts itself; the owner does not click anything. Whenever its checkout i
 
 1. **Checks the new code boots.** It starts `server/index.ts` from a worktree of the merged `origin/main`, on a spare port with a throwaway data directory, and waits for it to answer `GET /api/state`. The same boot test runs in `bun test`, so CI refuses a change that would not start.
 2. **Fast-forwards** its own checkout to `origin/main`.
-3. **Exits**, and launchd (`KeepAlive`) starts it again on the new code.
+3. **Exits**, and launchd (`KeepAlive`) starts it again on the new code. Only a server the LaunchAgent started exits: `scripts/launchd.sh install` sets `LOOM_SUPERVISOR` in its environment. A server started any other way, which would stay down, keeps running the old code after the fast-forward and asks the owner once to restart it by hand ([ADR 0043](../../adr/0043-loom-exits-to-restart-only-under-launchd.md)).
 
 A boot check that fails leaves the checkout and the running server as they were, stops the charter's starts and messages the owner at once. For the rare restart that fails after a passing check, the owner keeps a Claude Code automation outside Loom that restarts it.
 

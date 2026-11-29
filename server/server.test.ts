@@ -53,9 +53,9 @@ chmodSync(join(data, "bin", "gh"), 0o755);
 writeFileSync(join(data, "config.json"), JSON.stringify({ claudeBin: fakeClaude }));
 
 let server: ReturnType<typeof Bun.spawn> | undefined;
-async function start(dataDir = data) {
+async function start(dataDir = data, supervisor = "test") {
   server = Bun.spawn(["bun", join(import.meta.dir, "index.ts")], {
-    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: dataDir, LOOM_CHECKOUT: join(data, "checkout"), PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
+    env: { ...process.env, PORT: String(port), DASH_DATA_DIR: dataDir, LOOM_CHECKOUT: join(data, "checkout"), LOOM_SUPERVISOR: supervisor, PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
   });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${base}/state`).then((r) => r.ok, () => false)) return;
@@ -548,6 +548,27 @@ test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loo
   await start();
   expect((await call("GET", "/state")).board.find((r: any) => r.project === "loom" && r.taskId === "T-000")).toBeUndefined();
 }, 120_000);
+
+// Runs after the test above, on the same clones. A server not under launchd that exited would stay down.
+test("a server that nothing would start again keeps running on a main that boots and asks on the project once", async () => {
+  const [work, checkout] = ["work", "checkout"].map((d) => join(data, d)) as [string, string];
+  const rootLog = () => readFileSync(join(data, "projects", "loom", "tasks", "T-000.log.md"), "utf8");
+  const unsupervised = "Loom kept running the old code: the merged main is checked out, but no launchd service starts Loom again after it exits";
+  pushServer(`// v4\n${serves}`);
+  await stop();
+  await start(data, "");
+  for (let i = 0; i < 400 && !rootLog().includes(unsupervised); i++) await Bun.sleep(100);
+  expect(rootLog()).toContain(`| loom | question -->\n${unsupervised}`);
+  expect(server!.exitCode).toBeNull();
+  expect(head(checkout)).toBe(head(work));
+  expect((await call("GET", "/state")).board.find((r: any) => r.project === "loom" && r.taskId === "T-000")).toMatchObject({ state: "asks" });
+  // A merge that then names a task finds the checkout on main: nothing restarts and nothing asks again.
+  const named = await review(18);
+  await Bun.sleep(3_000);
+  expect((await call("GET", `/projects/loom/tasks/${named.id}`)).timeline.filter((e: any) => e.type === "question")).toHaveLength(0);
+  expect(rootLog().split(unsupervised)).toHaveLength(2);
+  expect(server!.exitCode).toBeNull();
+}, 90_000);
 
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */
 async function tool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
