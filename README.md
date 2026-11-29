@@ -45,7 +45,7 @@ bun run typecheck
 | `DASH_DATA_DIR` | `./data` | The data directory. |
 | `NODE_ENV` | unset | `production` turns off development bundling and verbose errors. |
 
-To keep it running after login on macOS: `scripts/launchd.sh install` (and `uninstall`).
+To keep it running after login on macOS: `scripts/launchd.sh install` (and `uninstall`). Loom restarts itself on newly merged code only when it runs this way; started by hand, it asks you to restart it.
 
 `bun test` runs the server against a stand-in for Claude Code. `bun run e2e` sends real
 Shuttle messages to a throwaway data directory under a token budget (default 2M,

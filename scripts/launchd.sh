@@ -40,6 +40,7 @@ case "${1:-}" in
     <key>NODE_ENV</key><string>production</string>
     <key>PORT</key><string>$PORT</string>
     <key>DASH_DATA_DIR</key><string>$(xml "$DATA_DIR")</string>
+    <key>LOOM_SUPERVISOR</key><string>launchd</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

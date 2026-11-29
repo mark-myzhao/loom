@@ -1,6 +1,6 @@
 # 0042. Loom follows origin/main, not the merges it sees
 
-- Status: Accepted
+- Status: Accepted; amended by 0043
 - Date: 2026-11-28
 - Implementation: Built
 - Design: [develop/pipeline.md](../design/develop/pipeline.md#running-merged-code)
