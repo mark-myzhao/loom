@@ -434,14 +434,17 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
   if (last && (last.status === "queued" || last.status === "running")) bad("the Shuttle is still answering", 409);
   writeShuttleSessions();
   const ended = listRuns().filter((r) => r.kind !== "shuttle" && r.endedAt && r.endedAt > (last?.endedAt ?? "")).slice(0, 10);
-  woken = wake ? ended.filter((r) => r.kind === "task").map((r) => `${r.project}/${r.taskId}`) : undefined;
+  // The task Loom restarted for counts as one whose Thread ended, so its approved follow-on may start now.
+  const restarted = wake ? restartedFor : undefined;
+  woken = wake ? [...ended.filter((r) => r.kind === "task").map((r) => `${r.project}/${r.taskId}`), ...(restarted ? [restarted] : [])] : undefined;
   const daily = wake && dailyTurn;
-  if (wake) dailyTurn = false;
+  if (wake) [dailyTurn, restartedFor] = [false, undefined];
   const news = [
     ...(ended.length ? ["Since your last reply these runs ended:"] : []),
     ...ended.map((r) => `- run ${r.id} (${r.kind}, "${r.title}") ${r.status}${r.error ? `: ${firstLine(r.error, 200)}` : ""}`),
+    ...(restarted ? [`Loom restarted on ${git("rev-parse", "--short", "HEAD")}, merged for ${restarted}: Threads started now run on it.`] : []),
     ...(daily ? [`The owner has not written: the retro ended, so this is the daily turn${new Date().getDay() === 1 ? ", on a Monday" : ""}.`]
-      : wake ? ["The owner has not written: Loom woke you because these Threads ended."] : []),
+      : wake ? [`The owner has not written: Loom woke you because ${restarted ? "it restarted on merged code" : "these Threads ended"}.`] : []),
   ];
   const cold = !last?.endedAt || Date.now() - Date.parse(last.endedAt) > CACHE_COLD_MS;
   if (last?.sessionId && fresh !== true && !cold) return sendMessage(last.id, [...news, "---", text].join("\n"), override);
@@ -471,7 +474,7 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
     systemPrompt: shuttlePrompt(cfg),
     ...(cfg.shuttleModel ? { model: cfg.shuttleModel } : {}),
   };
-  const run = startRun({ kind: "shuttle", title: `Shuttle: ${firstLine(text, 100) || (daily ? "Daily turn" : "Threads ended")}` }, spec, envelope, undefined, override);
+  const run = startRun({ kind: "shuttle", title: `Shuttle: ${firstLine(text, 100) || (daily ? "Daily turn" : restarted ? "Loom restarted" : "Threads ended")}` }, spec, envelope, undefined, override);
   store.saveState({ shuttle: run.id });
   return run;
 }
@@ -480,16 +483,18 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
 let woken: string[] | undefined;
 /** The charter's retro ended: the Shuttle's next woken turn is the daily turn (ADR 0036). */
 let dailyTurn = false;
+/** The task whose merge this server started on: the Shuttle's next woken turn names the commit (ADR 0044). */
+let restartedFor: string | undefined;
 
 /**
  * A Thread that ends, fails or asks gives the Shuttle a turn of its own, so its report reaches the
- * owner without them writing first, and so does the charter's retro. One that ends mid-turn waits for
- * the turn to finish (ADR 0032).
+ * owner without them writing first, and so do the charter's retro and a restart on merged code. One
+ * that ends mid-turn waits for the turn to finish (ADR 0032).
  */
 function wakeShuttle() {
   const last = getRun(store.loadState().shuttle ?? "");
   if (last && (last.status === "queued" || last.status === "running")) return;
-  if (!dailyTurn && !listRuns().some((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""))) return;
+  if (!dailyTurn && !restartedFor && !listRuns().some((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""))) return;
   talkToShuttle("", false, {}, true);
 }
 
@@ -764,6 +769,7 @@ async function restartOnMain() {
         store.appendEvent(s, i, { by: "loom", type: "comment", body: `Loom restarted on ${sha}, so the question above is settled.` });
     }
     console.log(`Restarting on ${sha}, merged for ${slug}/${id}`);
+    store.saveState({ restartedFor: `${slug}/${id}` });
     process.exit(0);
   } finally {
     restarting = false;
@@ -1103,3 +1109,11 @@ const server = Bun.serve({
 });
 
 console.log(`Loom is running at http://127.0.0.1:${PORT}  (data: ${DATA})`);
+
+// Started again on merged code: the Shuttle hears it now, so a follow-on waiting for the merge starts on it.
+// Cleared first, so a crash in the wake-up does not repeat it (ADR 0044).
+restartedFor = store.loadState().restartedFor;
+if (restartedFor) {
+  store.saveState({ restartedFor: undefined });
+  wakeShuttle();
+}

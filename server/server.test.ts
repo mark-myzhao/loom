@@ -525,6 +525,11 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   await start();
   // The question went to the task its merge named, so the main that boots settles it there.
   expect((await call("GET", `/projects/loom/tasks/${broken.id}`)).timeline.at(-1).body).toMatch(/^Loom restarted on \w+, so the question above is settled\.$/);
+  // On the new code Loom wakes the Shuttle with the commit it runs, once.
+  const sha = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], { cwd: checkout }).stdout.toString().trim();
+  const woke = (await call("GET", "/state")).shuttle;
+  expect(readFileSync(join(data, "runs", `${woke.id}.jsonl`), "utf8")).toContain(`Loom restarted on ${sha}, merged for loom/${fixed.id}: Threads started now run on it.`);
+  expect(JSON.parse(readFileSync(join(data, "state.json"), "utf8")).restartedFor).toBeUndefined();
 }, 90_000);
 
 // Runs after the test above: it reuses that test's origin, work and checkout clones.
