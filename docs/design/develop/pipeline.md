@@ -8,6 +8,8 @@ A change to Loom goes through three steps, each its own run: a build Thread writ
 
 The server runs `git fetch origin` and starts the Thread's worktree from `origin/main`, so the brief does not depend on the agent doing it and no Thread builds on a stale `main`. The Thread writes the change with tests, runs `bun test` and `bun run typecheck`, and runs `bun run e2e` when the change touches the Shuttle. It opens the PR with `loom-thread:pr` (ADR 0028).
 
+**A fixed bug comes with its property test.** A bug found in Loom, by a retro, a Thread or the owner, gets a test of the property it broke, over generated inputs where the code allows, named after the task that recorded it (`T-032: …`). The fix lands with it. A bug still open gets a `test.failing` naming its task, which passes while the bug is there and turns red once it is fixed; the fix makes it a plain test. A bug in a model's behaviour, or that only a live run shows, is listed on its task with the reason it has no test. Pure properties are in `server/bugs.test.ts`, ones that need the running server in `server/server.test.ts` (ADR 0045).
+
 **ADR numbers.** A new ADR takes the next number free on both `origin/main` and the open PRs (`gh pr list`, then `gh pr diff --name-only` on each), so two Threads running at once do not take the same number. The Thread brief carries this rule.
 
 ## Review Thread

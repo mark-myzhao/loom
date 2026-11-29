@@ -10,7 +10,7 @@ const port = 4500 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}/api`;
 // Answers each input message with a result, as Claude Code does with stream-json input, and logs
 // what it was sent. "SLOW" in a message holds the answer for a second; "MARK" sets the task to review;
-// "OVERLOAD" answers with the API's 529.
+// "OVERLOAD" answers with the API's 529; "LIMIT" with the usage limit.
 const fakeClaude = join(data, "fake-claude.sh");
 const sent = join(data, "fake-claude.log");
 const taskFile = join(data, "projects", "notes-demo", "tasks", "T-001.md");
@@ -22,6 +22,7 @@ while read -r line; do
   case "$line" in *SLOW*) sleep 1;; esac
   case "$line" in *MARK*) sed -i.bak 's/^status: .*/status: review/' "${taskFile}";; esac
   case "$line" in *OVERLOAD*) echo '{"type":"result","result":"API Error: 529 Overloaded.","is_error":true,"api_error_status":529}'; continue;; esac
+  case "$line" in *LIMIT*) echo '{"type":"result","result":"You have hit your 5-hour limit · resets 12:10am","is_error":true}'; continue;; esac
   echo '{"type":"result","result":"Noted.","is_error":false}'
 done
 `);
@@ -443,6 +444,26 @@ test("a task in review is done once every PR its report names is merged; a close
   expect(readFileSync(ghLog, "utf8")).toBe(asked);
 });
 
+// An open bug (server/bugs.test.ts says how these are marked).
+test.failing("T-039 (open): one merged PR writes one Merged event on its task, and a task reopened after it stays open across a restart", async () => {
+  const p = await call("POST", "/projects", { name: "Merged once" });
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 1", status: "review" });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/1.\n`);
+  const detail = () => call("GET", `/projects/${p.slug}/tasks/${t.id}`);
+  const settled = async (status: string) => {
+    await call("GET", "/state");
+    for (let i = 0; i < 40 && (await detail()).task.status !== status; i++) await Bun.sleep(50);
+  };
+  await settled("done");
+  await call("PATCH", `/projects/${p.slug}/tasks/${t.id}`, { status: "review", comment: "Reopened: an exit criterion is open." });
+  await stop();
+  await start();
+  await settled("done");
+  const { task, timeline } = await detail();
+  expect(timeline.filter((e: any) => e.body?.startsWith("Merged:"))).toHaveLength(1);
+  expect(task.status).toBe("review");
+});
+
 /**
  * A task on Loom whose build Thread reported PR n, reviewed by a Thread that writes approve while it
  * runs, or before it starts; answers with what Loom then wrote on the timeline. With `sameThread`,
@@ -609,6 +630,12 @@ test("a session the API overloads carries on once, in the same run", async () =>
   const id = await say("OVERLOAD now");
   expect((await call("GET", `/runs/${id}`)).status).toBe("done");
   expect(readFileSync(sent, "utf8")).toContain("The API was overloaded; carry on from where you stopped.");
+});
+
+test.failing("T-019 (open): a run that hits the usage limit waits for the reset instead of failing for the owner", async () => {
+  const run = await call("POST", "/shuttle", { text: "LIMIT now" });
+  for (let i = 0; i < 100 && ["queued", "running"].includes((await call("GET", `/runs/${run.id}`)).status); i++) await Bun.sleep(50);
+  expect((await call("GET", `/runs/${run.id}`)).status).not.toBe("failed");
 });
 
 test("a run stopped before its result line is priced from its model calls' usage", async () => {

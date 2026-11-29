@@ -47,6 +47,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0041](0041-reads-are-open-writes-are-listed.md) | Reads are open to every run; each write a run needs is listed | Accepted | Built |
 | [0042](0042-loom-follows-origin-main-not-the-merges-it-sees.md) | Loom follows origin/main, not the merges it sees | Accepted; amended by 0043 | Built |
 | [0043](0043-loom-exits-to-restart-only-under-launchd.md) | Loom exits to restart only under launchd | Accepted | Built |
+| [0045](0045-a-fixed-bug-comes-with-its-property-test.md) | A fixed bug comes with its property test | Accepted | Built |
 
 ## Adding one
 
