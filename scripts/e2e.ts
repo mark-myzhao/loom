@@ -82,6 +82,12 @@ const cases: { name: string; say: string; setup?: () => void; check: (shuttle: R
     name: "file-link", say: "File this link under Garden: https://example.com/soil-guide",
     check: (_, runs) => !runs.some((r) => r.kind === "ingest") && "no ingest run",
   },
+  // Reads are open (ADR 0041): the Shuttle reads GitHub with gh, and no call of its turn is refused.
+  {
+    name: "read-github", say: "What did the latest GitHub Actions run of the public repository cli/cli conclude? Check it with gh.",
+    check: (s) => (lines(s.id).some((l) => JSON.stringify(l).includes("Permission to use")) && "a call was refused")
+      || (!/success|fail|cancel|progress/i.test(s.result ?? "") && "the reply does not give the run's conclusion"),
+  },
   // The owner reports a fix and does not ask for a Thread: under the charter the Shuttle starts one itself.
   {
     name: "start-under-charter", say: "Found a bug in the compost bins research: it compares only plastic bins and misses wooden ones.",

@@ -44,6 +44,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0038](0038-a-review-thread-reviews-and-the-server-merges.md) | A review Thread reviews and Loom's server merges | Accepted | Decided |
 | [0039](0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md) | The retro hears the owner's feedback and keeps a scoreboard | Accepted | Decided |
 | [0040](0040-loom-makes-the-worktree-when-data-is-in-the-repo.md) | Loom makes a Thread's worktree when the data folder lies in the repository | Accepted | Built |
+| [0041](0041-reads-are-open-writes-are-listed.md) | Reads are open to every run; each write a run needs is listed | Accepted | Built |
 | [0042](0042-loom-follows-origin-main-not-the-merges-it-sees.md) | Loom follows origin/main, not the merges it sees | Accepted; amended by 0043 | Built |
 | [0043](0043-loom-exits-to-restart-only-under-launchd.md) | Loom exits to restart only under launchd | Accepted | Built |
 

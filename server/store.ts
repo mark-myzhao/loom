@@ -214,11 +214,16 @@ export function loadConfig(): Config {
   // "sync" is the former name of "reader", so settings saved under it still apply; the schedule and connectors are gone.
   const { sync, schedule: _s, connectors: _c, connectorGateway: _g, ...s } = (readJson(configPath()) ?? {}) as Partial<Config> & { sync?: Partial<Config["reader"]>; [gone: string]: unknown };
   const d = DEFAULT_CONFIG;
+  const reader = { ...d.reader, ...(sync ?? {}), ...(s.reader ?? {}) };
+  const agent = { ...d.agent, ...(s.agent ?? {}) };
+  // Saved tool lists add to the defaults, so a read tool Loom gains reaches settings saved before it
+  // (ADR 0041); the reader's disallowedTools is how the owner takes one away.
+  const union = (a: string[], b: string[]) => [...new Set([...a, ...b])];
   return {
     ...d,
     ...s,
-    reader: { ...d.reader, ...(sync ?? {}), ...(s.reader ?? {}) },
-    agent: { ...d.agent, ...(s.agent ?? {}) },
+    reader: { ...reader, allowedTools: union(d.reader.allowedTools, reader.allowedTools) },
+    agent: { ...agent, allowedTools: union(d.agent.allowedTools, agent.allowedTools) },
   };
 }
 
