@@ -109,7 +109,8 @@ export async function mergeRefusal(
   log: TimelineEvent[], reviewer: string, startedAt: string, url: string | undefined,
   gh: (...args: string[]) => Promise<string | undefined>,
 ): Promise<string | undefined> {
-  if (!log.some((e) => e.type === "review" && e.detail === "approve" && e.by === reviewer && e.time >= startedAt))
+  // Strictly after the run's start: an approve in the same millisecond was written before it.
+  if (!log.some((e) => e.type === "review" && e.detail === "approve" && e.by === reviewer && e.time > startedAt))
     return "the review run wrote no approve";
   if (!url) return "no Thread report names the PR by its URL";
   const builder = log.find((e) => e.type === "comment" && /^T-\d+\.\d+$/.test(e.by) && e.body.includes(url))?.by;
