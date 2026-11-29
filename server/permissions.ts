@@ -108,7 +108,8 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         filesystem: { allowWrite: roots },
         // The server's tests listen on a local port, and its file watcher needs FSEvents. An excluded
         // command still goes through the sandbox's proxy, so e2e's sessions need the API listed too.
-        network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
+        // `gh run view --log` downloads the log from a githubusercontent.com host GitHub redirects to.
+        network: { allowedDomains: ["github.com", "api.github.com", "*.githubusercontent.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
       },
       // GIT_EDITOR: git rebase --continue and git merge keep the message instead of waiting on an editor.
       env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
