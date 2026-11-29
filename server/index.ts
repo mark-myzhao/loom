@@ -732,7 +732,8 @@ async function restartOnMain() {
     await Bun.spawn(["git", "fetch", "-q", "origin"], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
     const main = git("rev-parse", "origin/main");
     if (!main || git("rev-list", "--count", "HEAD..origin/main") === "0") return void (restartAfter = undefined);
-    if (main === failedMain && !restartAfter) return;
+    // A main Loom already asked about is not retried, even for a merge that names a task: it asks once.
+    if (main === failedMain) return void (restartAfter = undefined);
     const [slug, id] = (restartAfter ?? `${LOOM_PROJECT}/T-000`).split("/") as [string, string];
     restartAfter = undefined;
     const onMain = git("symbolic-ref", "--short", "HEAD") === "main";
@@ -748,9 +749,15 @@ async function restartOnMain() {
       return;
     }
     const sha = git("rev-parse", "--short", "HEAD");
-    // The project's root asked about an earlier main that did not boot; this one does, so Loom settles it.
-    if (store.readTimeline(LOOM_PROJECT, "T-000").at(-1)?.body.startsWith("Loom kept running the old code"))
-      store.appendEvent(LOOM_PROJECT, "T-000", { by: "loom", type: "comment", body: `Loom restarted on ${sha}, so the question above is settled.` });
+    // Loom asked about an earlier main that did not boot, on the task it named or the root; this one boots, so Loom settles it.
+    for (const key of [`${LOOM_PROJECT}/T-000`, ...(failedRestart ? [failedRestart] : [])]) {
+      const [s, i] = key.split("/") as [string, string];
+      const log = store.readTimeline(s, i);
+      const at = log.findLastIndex((e) => e.type === "question");
+      // Open while nothing of Loom's follows it, as in blockOf; checked here because a merged task is done.
+      if (log[at]?.by === "loom" && !log.slice(at).some((e) => e.by === "loom" && e.type === "comment"))
+        store.appendEvent(s, i, { by: "loom", type: "comment", body: `Loom restarted on ${sha}, so the question above is settled.` });
+    }
     console.log(`Restarting on ${sha}, merged for ${slug}/${id}`);
     process.exit(0);
   } finally {

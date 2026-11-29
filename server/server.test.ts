@@ -508,6 +508,8 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   expect(code).toBe(0);
   expect(head(checkout)).toBe(head(work));
   await start();
+  // The question went to the task its merge named, so the main that boots settles it there.
+  expect((await call("GET", `/projects/loom/tasks/${broken.id}`)).timeline.at(-1).body).toMatch(/^Loom restarted on \w+, so the question above is settled\.$/);
 }, 90_000);
 
 // Runs after the test above: it reuses that test's origin, work and checkout clones.
@@ -524,6 +526,12 @@ test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loo
   expect((await call("GET", "/state")).board.find((r: any) => r.project === "loom" && r.taskId === "T-000")).toMatchObject({ state: "asks" });
   expect(head(checkout)).toBe(before);
   expect(server!.exitCode).toBeNull();
+  // A merge that then names a task does not ask about the same main a second time.
+  const named = await review(17);
+  await Bun.sleep(3_000);
+  expect((await call("GET", `/projects/loom/tasks/${named.id}`)).timeline.filter((e: any) => e.type === "question")).toHaveLength(0);
+  // An owner's comment after the question leaves it open, and the settling below must still find it.
+  appendFileSync(join(data, "projects", "loom", "tasks", "T-000.log.md"), `\n<!-- event: ${new Date().toISOString()} | me | comment -->\nLooking.\n`);
 
   pushServer(`// v3\n${serves}`);
   await stop();
