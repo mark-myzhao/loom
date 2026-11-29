@@ -32,8 +32,8 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 | Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname` |
 | Make a folder | `mkdir -p` (sandbox-bound) |
 | git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get` |
-| git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --abort` |
-| git, remote | `git fetch origin`, `git push origin`, `git push -u origin` (branch protection keeps `main` out of reach) |
+| git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
+| git, remote | `git fetch origin`, `git push origin`, `git push -u origin`, `git push --force-with-lease origin` for a rebased PR branch (branch protection keeps `main` out of reach) |
 | GitHub, read | `gh pr view`/`list`/`diff`/`checks`/`status`, `gh run list`/`view` (CI logs), `gh workflow list`/`view`, `gh issue list`/`view`, `gh repo view`, `gh release list`/`view`, `gh search`, `gh status` |
 | GitHub, write | `gh pr create`, `gh pr comment`, `gh pr edit`, `gh pr ready` |
 | Checks | `bun test`, `bun run typecheck`, `bun run e2e` (paid; review and Shuttle-touching changes only), `bun run usage`, `bun run telemetry` |
@@ -45,7 +45,7 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 - `curl`, `wget`, `ssh`, `open`: network access and leaving the machine.
 - `bun install`, `bun add`: a new dependency is the owner's call.
 - `gh pr merge`, `gh api`, `gh auth`, `gh secret`, `gh run rerun`/`download`, `gh workflow run`, `gh repo` and `gh release` other than view and list: merging is the server's job, and the rest write beyond the PR.
-- `git config` other than `--get`, `git remote`, `git reflog`, `git reset --hard`, `git push --force`, `git stash` other than `list`: the stash is shared across worktrees, and the others rewrite settings or history.
+- `git config` other than `--get`, `git remote`, `git reflog`, `git reset --hard`, `git push --force` without a lease, `git stash` other than `list`: the stash is shared across worktrees, and the others rewrite settings or history.
 
 ## Reads are open (ADR 0041)
 

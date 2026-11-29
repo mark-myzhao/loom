@@ -74,8 +74,8 @@ const SAFE_BASH = [
   "git grep", "git ls-remote", "git describe", "git cat-file", "git shortlog", "git worktree list",
   "git stash list", "git config --get",
   "git add", "git commit", "git switch", "git branch", "git restore", "git mv", "git rm", "git merge --ff-only",
-  "git merge origin/main", "git rebase origin/main", "git rebase --continue", "git rebase --abort", "git merge --abort",
-  "git fetch origin", "git push origin", "git push -u origin",
+  "git merge origin/main", "git rebase origin/main", "git rebase --continue", "git rebase --skip", "git rebase --abort",
+  "git merge --abort", "git fetch origin", "git push origin", "git push -u origin", "git push --force-with-lease origin",
   ...GH_READ, "gh pr create", "gh pr comment", "gh pr edit", "gh pr ready",
   "bun test", "bun run typecheck", "bun run e2e", "bun run usage", "bun run telemetry",
 ];
@@ -110,7 +110,8 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         // command still goes through the sandbox's proxy, so e2e's sessions need the API listed too.
         network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
       },
-      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
+      // GIT_EDITOR: git rebase --continue and git merge keep the message instead of waiting on an editor.
+      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
     },
   };
 }

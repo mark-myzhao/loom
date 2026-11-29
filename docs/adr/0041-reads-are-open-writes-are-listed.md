@@ -13,7 +13,7 @@ On 2026-11-28 four Threads, an ingest run and the Shuttle each had a read refuse
 
 - One list of read-only tools, `READ_TOOLS` in `server/permissions.ts`, goes to every kind of run: the file and web tools and the read calls of the claude.ai connectors (Claude Docs, Google Docs, Drive, Sheets, Slides).
 - GitHub reads (`gh pr`/`run`/`workflow`/`issue`/`repo`/`release` view and list, `gh search`, `gh status`) go to the Shuttle and to Threads on `loom`; none writes a file or changes GitHub. The Shuttle also gets WebFetch and WebSearch.
-- A Thread on `loom` gets more read-only shell commands and git reads, the writes a resumed branch needs (`git merge origin/main`, `git rebase --continue`/`--abort`, `gh pr ready`), and `Agent`, so a skill's subagents run under its limits.
+- A Thread on `loom` gets more read-only shell commands and git reads, the writes a resumed branch needs (`git merge origin/main`, `git rebase --continue`/`--skip`/`--abort` with `GIT_EDITOR=true`, `git push --force-with-lease origin` for the rebased branch, `gh pr ready`), and `Agent`, so a skill's subagents run under its limits.
 - Saved `allowedTools` add to the defaults instead of replacing them; the reader's `disallowedTools` takes a tool away.
 
 Writes stay where ADR 0031, 0035 and 0037 put them: the Shuttle through Loom's tools, a Thread on `loom` by path inside the two folders and under the sandbox, reader runs by Write and Edit.
