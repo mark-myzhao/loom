@@ -78,6 +78,12 @@ test("a task reads as blocked while it waits on a human or a task, and nothing i
   expect(read("T-002")).toMatchObject({ on: "human", state: "asks", detail: "Which region?" });
   store.appendEvent(slug, "T-002", { by: "me", type: "note", body: "eu-west" });
   expect(read("T-002")).toBeUndefined();
+  // Loom's own question is settled by Loom's later comment, not by anyone else's.
+  store.appendEvent(slug, "T-002", { by: "loom", type: "question", body: "Main does not boot." });
+  store.appendEvent(slug, "T-002", { by: "T-002.1", type: "comment", body: "Still broken." });
+  expect(read("T-002")).toMatchObject({ state: "asks" });
+  store.appendEvent(slug, "T-002", { by: "loom", type: "comment", body: "Loom restarted." });
+  expect(read("T-002")).toBeUndefined();
   store.writeGraph(slug);
   expect(readFileSync(join(store.projectDir(slug), "GRAPH.md"), "utf8")).toContain("T-002 | after | gone/T-009 | missing");
 });
