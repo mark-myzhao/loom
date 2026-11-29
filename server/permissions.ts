@@ -23,7 +23,7 @@ const READ_TOOLS = ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch
 /** GitHub reads: none writes a file or changes GitHub, so the Shuttle, unsandboxed, may run them too. */
 const GH_READ = ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh pr status", "gh run list", "gh run view",
   "gh workflow list", "gh workflow view", "gh issue list", "gh issue view", "gh repo view", "gh release list",
-  "gh release view", "gh search", "gh status"];
+  "gh release view", "gh search", "gh status", "gh help"];
 
 /** Reader runs (ingest and automations): every read tool, Write and Edit, no shell. */
 export const READER_PERMISSIONS = {
@@ -66,13 +66,15 @@ export const SHUTTLE_PERMISSIONS = {
 /** The project whose Threads develop Loom itself and get the limits below in place of config.agent's. */
 export const LOOM_PROJECT = "loom";
 
+const GIT_READ = ["git status", "git diff", "git log", "git show", "git rev-parse", "git merge-base", "git ls-files",
+  "git blame", "git grep", "git ls-remote", "git describe", "git cat-file", "git shortlog", "git worktree list",
+  "git stash list", "git config --get"];
+
 /** The safe Bash list: given the sandbox, none of these writes outside the two folders or runs an arbitrary program. */
 const SAFE_BASH = [
   "ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "pwd", "date -u", "sort", "uniq", "mkdir -p",
   "echo", "which", "file", "du", "cut", "tr", "comm", "cmp", "nl", "basename", "dirname", "realpath", "shasum", "uname",
-  "git status", "git diff", "git log", "git show", "git rev-parse", "git merge-base", "git ls-files", "git blame",
-  "git grep", "git ls-remote", "git describe", "git cat-file", "git shortlog", "git worktree list",
-  "git stash list", "git config --get",
+  ...GIT_READ,
   "git add", "git commit", "git switch", "git branch", "git restore", "git mv", "git rm", "git merge --ff-only",
   "git merge origin/main", "git rebase origin/main", "git rebase --continue", "git rebase --skip", "git rebase --abort",
   "git merge --abort", "git fetch origin", "git push origin", "git push -u origin", "git push --force-with-lease origin",
@@ -89,11 +91,15 @@ export function loomThreadPermissions(appRoot: string, data: string) {
   const roots = data.startsWith(appRoot + sep) ? [appRoot] : [appRoot, data];
   const tmp = join(appRoot, ".tmp");
   mkdirSync(tmp, { recursive: true });
+  // `git -C <path>` only for the read commands and the two folders' exact paths, so git writes still
+  // run only in the worktree; a wildcard path could swallow the subcommand and let a write through.
+  const gitReadsIn = [appRoot, data].flatMap((r) => GIT_READ.map((c) => c.replace("git", `git -C ${r}`)));
   return {
     permissionMode: "dontAsk",
     // An Edit rule covers Write too; "//" marks an absolute path.
     // Agent: a skill's subagents (code review) run under these same limits.
-    allowedTools: [...READ_TOOLS, "Skill", "Agent", ...roots.map((r) => `Edit(/${r}/**)`), ...SAFE_BASH.map((c) => `Bash(${c}:*)`)],
+    allowedTools: [...READ_TOOLS, "Skill", "Agent", ...roots.map((r) => `Edit(/${r}/**)`),
+      ...[...SAFE_BASH, ...gitReadsIn].map((c) => `Bash(${c}:*)`)],
     settings: {
       sandbox: {
         enabled: true,
@@ -112,7 +118,8 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         network: { allowedDomains: ["github.com", "api.github.com", "*.githubusercontent.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
       },
       // GIT_EDITOR: git rebase --continue and git merge keep the message instead of waiting on an editor.
-      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
+      // XDG_CACHE_HOME: `gh run view --log` caches the log zip there, by default under ~/.cache.
+      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), XDG_CACHE_HOME: join(tmp, "cache"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
     },
   };
 }

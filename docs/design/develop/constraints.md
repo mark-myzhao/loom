@@ -12,7 +12,7 @@ The owner set two hard constraints on Loom developing itself: "you are not allow
 | Thread on project `loom` | `permissionMode: "dontAsk"`, so an unlisted call is refused rather than prompted; `Write` and `Edit` allowed only under `APP_ROOT`, and under `DATA` when it lies outside `APP_ROOT` | file tools writing elsewhere |
 | Thread on project `loom` | the safe Bash list below, and no other command | shell writes and programs |
 | Thread on project `loom` | Claude Code's Bash sandbox (Seatbelt on macOS), with `sandbox.filesystem.allowWrite` naming only the two folders and no unsandboxed retry | writes made by code the Thread runs: `bun test`, a test helper, `git diff --output` |
-| Thread on project `loom` | `TMPDIR` and `BUN_INSTALL_CACHE_DIR` pointed at `APP_ROOT/.tmp` (gitignored); `GH_NO_UPDATE_NOTIFIER=1` | tests that use `tmpdir()`, and tools writing to `/var/folders` or `~` |
+| Thread on project `loom` | `TMPDIR`, `BUN_INSTALL_CACHE_DIR` and `XDG_CACHE_HOME` pointed at `APP_ROOT/.tmp` (gitignored); `GH_NO_UPDATE_NOTIFIER=1` | tests that use `tmpdir()`, and tools writing to `/var/folders` or `~` (gh caches a `run view --log` zip under `~/.cache`) |
 | retro run | Bash only for `bun run usage` and `bun run telemetry` | other commands |
 
 The sandbox is the layer that makes running tests safe, because a test is code the Thread wrote. If the installed Claude Code cannot confine Bash writes this way, `git log`, `git diff` and the `bun` rules leave the list: each can write anywhere through `--output` or through code. Threads on other projects keep `config.agent`'s permissions.
@@ -25,16 +25,16 @@ Every change to `loom` is a commit on a branch and lands through a PR. GitHub br
 
 ## The safe Bash list
 
-Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chained commands (`&&`, `;`), `$(...)` and output redirects, and `dontAsk` refuses `cd` and `git -C`, which no rule lists.
+Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chained commands (`&&`, `;`), `$(...)` and output redirects, and `dontAsk` refuses `cd`, which no rule lists. `git -C` is listed only for the git reads below and only with the exact path of the app root or the data folder, so every git write still runs in the worktree; a rule with a wildcard path could let `*` swallow a write subcommand.
 
 | Group | Allowed |
 | --- | --- |
 | Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname` |
 | Make a folder | `mkdir -p` (sandbox-bound) |
-| git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get` |
+| git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get`; each also as `git -C <app root>` and `git -C <data folder>` |
 | git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
 | git, remote | `git fetch origin`, `git push origin`, `git push -u origin`, `git push --force-with-lease origin` for a rebased PR branch (branch protection keeps `main` out of reach) |
-| GitHub, read | `gh pr view`/`list`/`diff`/`checks`/`status`, `gh run list`/`view` (CI logs), `gh workflow list`/`view`, `gh issue list`/`view`, `gh repo view`, `gh release list`/`view`, `gh search`, `gh status` |
+| GitHub, read | `gh pr view`/`list`/`diff`/`checks`/`status`, `gh run list`/`view` (CI logs), `gh workflow list`/`view`, `gh issue list`/`view`, `gh repo view`, `gh release list`/`view`, `gh search`, `gh status`, `gh help` |
 | GitHub, write | `gh pr create`, `gh pr comment`, `gh pr edit`, `gh pr ready` |
 | Checks | `bun test`, `bun run typecheck`, `bun run e2e` (paid; review and Shuttle-touching changes only), `bun run usage`, `bun run telemetry` |
 
