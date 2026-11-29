@@ -241,7 +241,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
       excludedCommands: ["bun run e2e *"], enableWeakerNetworkIsolation: true,
       filesystem: { allowWrite: [app, data] },
-      network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
+      network: { allowedDomains: ["github.com", "api.github.com", "*.githubusercontent.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
     },
     env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
   });
