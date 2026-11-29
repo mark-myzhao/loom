@@ -12,7 +12,7 @@ The owner set two hard constraints on Loom developing itself: "you are not allow
 | Thread on project `loom` | `permissionMode: "dontAsk"`, so an unlisted call is refused rather than prompted; `Write` and `Edit` allowed only under `APP_ROOT`, and under `DATA` when it lies outside `APP_ROOT` | file tools writing elsewhere |
 | Thread on project `loom` | the safe Bash list below, and no other command | shell writes and programs |
 | Thread on project `loom` | Claude Code's Bash sandbox (Seatbelt on macOS), with `sandbox.filesystem.allowWrite` naming only the two folders and no unsandboxed retry | writes made by code the Thread runs: `bun test`, a test helper, `git diff --output` |
-| Thread on project `loom` | `TMPDIR` and `BUN_INSTALL_CACHE_DIR` pointed at `APP_ROOT/.tmp` (gitignored); `GH_NO_UPDATE_NOTIFIER=1` | tests that use `tmpdir()`, and tools writing to `/var/folders` or `~` |
+| Thread on project `loom` | `TMPDIR`, `BUN_INSTALL_CACHE_DIR` and `XDG_CACHE_HOME` pointed at `APP_ROOT/.tmp` (gitignored); `GH_NO_UPDATE_NOTIFIER=1` | tests that use `tmpdir()`, and tools writing to `/var/folders` or `~` (gh caches a `run view --log` zip under `~/.cache`) |
 | retro run | Bash only for `bun run usage` and `bun run telemetry` | other commands |
 
 The sandbox is the layer that makes running tests safe, because a test is code the Thread wrote. If the installed Claude Code cannot confine Bash writes this way, `git log`, `git diff` and the `bun` rules leave the list: each can write anywhere through `--output` or through code. Threads on other projects keep `config.agent`'s permissions.

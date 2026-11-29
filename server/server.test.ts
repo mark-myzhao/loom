@@ -243,7 +243,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
       filesystem: { allowWrite: [app, data] },
       network: { allowedDomains: ["github.com", "api.github.com", "*.githubusercontent.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
     },
-    env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
+    env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), XDG_CACHE_HOME: join(app, ".tmp", "cache"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
   });
   expect(existsSync(join(app, ".tmp"))).toBe(true);
 

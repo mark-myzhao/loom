@@ -112,7 +112,8 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         network: { allowedDomains: ["github.com", "api.github.com", "*.githubusercontent.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
       },
       // GIT_EDITOR: git rebase --continue and git merge keep the message instead of waiting on an editor.
-      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
+      // XDG_CACHE_HOME: `gh run view --log` caches the log zip there, by default under ~/.cache.
+      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), XDG_CACHE_HOME: join(tmp, "cache"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
     },
   };
 }
