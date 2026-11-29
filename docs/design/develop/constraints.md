@@ -29,11 +29,13 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 
 | Group | Allowed |
 | --- | --- |
-| Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq` |
+| Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname` |
 | Make a folder | `mkdir -p` (sandbox-bound) |
-| git, local | `git status`, `git diff`, `git log`, `git show`, `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git rebase origin/main` |
-| git, remote | `git fetch origin`, `git push origin`, `git push -u origin` (branch protection keeps `main` out of reach) |
-| GitHub | `gh pr create`, `gh pr view`, `gh pr list`, `gh pr diff`, `gh pr checks`, `gh pr comment`, `gh pr edit` |
+| git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get` |
+| git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
+| git, remote | `git fetch origin`, `git push origin`, `git push -u origin`, `git push --force-with-lease origin` for a rebased PR branch (branch protection keeps `main` out of reach) |
+| GitHub, read | `gh pr view`/`list`/`diff`/`checks`/`status`, `gh run list`/`view` (CI logs), `gh workflow list`/`view`, `gh issue list`/`view`, `gh repo view`, `gh release list`/`view`, `gh search`, `gh status` |
+| GitHub, write | `gh pr create`, `gh pr comment`, `gh pr edit`, `gh pr ready` |
 | Checks | `bun test`, `bun run typecheck`, `bun run e2e` (paid; review and Shuttle-touching changes only), `bun run usage`, `bun run telemetry` |
 
 **Left out, with the reason:**
@@ -42,14 +44,26 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 - `sed`, `awk`, `find`, `xargs`, `sh`, `bash`, `python3`, `node`, `bun -e`, `bunx`, `npx`: these run programs or write anywhere (ADR 0035 gives the same reasons).
 - `curl`, `wget`, `ssh`, `open`: network access and leaving the machine.
 - `bun install`, `bun add`: a new dependency is the owner's call.
-- `gh pr merge`, `gh api`, `gh repo`, `gh auth`, `gh secret`, `gh workflow`, `gh release`: merging is the server's job, and the rest reach beyond the PR.
-- `git config`, `git remote`, `git reset --hard`, `git push --force`, `git stash`: the stash is shared across worktrees, and the others rewrite settings or history.
+- `gh pr merge`, `gh api`, `gh auth`, `gh secret`, `gh run rerun`/`download`, `gh workflow run`, `gh repo` and `gh release` other than view and list: merging is the server's job, and the rest write beyond the PR.
+- `git config` other than `--get`, `git remote`, `git reflog`, `git reset --hard`, `git push --force` without a lease, `git stash` other than `list`: the stash is shared across worktrees, and the others rewrite settings or history.
 
-The Shuttle's list stays as ADR 0035 has it. It needs no `gh`, because the server reads PR state and `look` shows it.
+## Reads are open (ADR 0041)
+
+Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, ToolSearch, the MCP resource readers and the read calls of the claude.ai connectors (Claude Docs, Google Docs, Drive, Sheets, Slides). A Thread on `loom` also gets `Agent`, so a skill's subagents run under the same limits. The Shuttle gets the GitHub reads above as Bash rules, beside its ADR 0035 list, and WebFetch and WebSearch; it is not sandboxed, so `git log`, `git diff` and `sort` stay off its list. Reader runs keep no shell. Saved `allowedTools` in `config.json` add to these defaults rather than replace them, so a read tool added here reaches settings saved earlier; the reader's `disallowedTools` takes one away.
+
+## The writes each run needs
+
+| Run | Write | Allowed by |
+| --- | --- | --- |
+| Shuttle | tasks, timelines, memory, notes, SHUTTLE.md | Loom's MCP tools (ADR 0031) |
+| ingest and automations | files in the data folder | Write and Edit (`acceptEdits`) |
+| Thread on `loom` | task file, timeline, artifacts, memory | `Edit(//<DATA>/**)`, or the `APP_ROOT` rule when `DATA` lies inside it |
+| Thread on `loom` | worktree files, commits | `Edit(//<APP_ROOT>/**)`, `git add`, `git commit`; the sandbox lets `.git` be written |
+| Thread on `loom` | push, PR, PR comment | `git push -u origin`, `gh pr create`, `gh pr comment`, `gh pr edit`; network to GitHub through the sandbox proxy. The sandbox keeps `.git/config` read-only, so `-u` pushes but cannot record the upstream; later pushes name the branch |
 
 ## As built
 
-Decided in [ADR 0037](../../adr/0037-loom-threads-write-only-inside-loom.md). `loomThreadPermissions` in `server/permissions.ts` builds a Thread's limits for project `loom`, and `delegate` uses it in place of `config.agent`; the sandbox, `env` and the rest go to Claude Code as `--settings` JSON.
+Decided in [ADR 0037](../../adr/0037-loom-threads-write-only-inside-loom.md), with reads opened by [ADR 0041](../../adr/0041-reads-are-open-writes-are-listed.md). `loomThreadPermissions` in `server/permissions.ts` builds a Thread's limits for project `loom`, and `delegate` uses it in place of `config.agent`; the sandbox, `env` and the rest go to Claude Code as `--settings` JSON.
 
 - **Sandbox keys** (Claude Code 2.1): `sandbox.enabled` and `failIfUnavailable`, so a session never runs unsandboxed; `autoAllowBashIfSandboxed: false`, so the allow-list still decides; `allowUnsandboxedCommands: false`, so there is no unsandboxed retry; `excludedCommands: ["bun run e2e *"]`, whose ` *` matches the command with or without arguments (a bare entry matches only the bare command, so `bun run e2e <case>` once ran sandboxed and could not reach the Anthropic API); `enableWeakerNetworkIsolation`, which opens the TLS trust service `com.apple.trustd.agent`, without which `gh` fails with `x509: OSStatus -26276`; `filesystem.allowWrite` with the two folders; `network.allowedDomains` for GitHub and `api.anthropic.com` (an excluded command still goes through the sandbox's proxy, which refused e2e's sessions with `ERR_PROXY_TUNNEL`), `allowLocalBinding` for the tests' server and `allowMachLookup: ["com.apple.FSEvents"]` for its file watcher.
 - **Loom makes the Thread's worktree** (`git worktree add` under `.claude/worktrees/`, from the fetched `origin/HEAD`) when the data folder lies inside the repository, as Loom's does: a session Claude Code's `--worktree` isolates refuses every Edit in the main checkout, and so the Thread's own task files.

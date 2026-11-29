@@ -7,13 +7,28 @@ import { join, sep } from "node:path";
 import type { TimelineEvent } from "./types";
 
 /**
- * Reader runs (ingest and automations): file tools, the web and the read-only Claude Docs tools, no shell.
- * A claude.ai artifact link is a Claude Doc, which WebFetch sees only as a placeholder.
+ * Every read-only tool a run may use (ADR 0041): files, the web, and the read calls of the claude.ai
+ * connectors, which an unlisted call refuses headless. A claude.ai artifact link is a Claude Doc, which
+ * WebFetch sees only as a placeholder. A connector the session lacks just has no matching tool.
  */
+const READ_TOOLS = ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool",
+  ...["Claude_Docs__read", "Claude_Docs__guide", "Claude_Docs__query", "Google_Docs__read_doc",
+    "Google_Drive__search_files", "Google_Drive__read_file_content", "Google_Drive__get_file_metadata",
+    "Google_Drive__list_recent_files", "Google_Drive__list_file_revisions", "Google_Drive__get_file_permissions",
+    "Google_Drive__list_shared_drives", "Google_Drive__get_shared_drive_metadata",
+    "Google_Sheets__get_spreadsheet", "Google_Sheets__get_values",
+    "Google_Slides__read_presentation", "Google_Slides__read_slide_page", "Google_Slides__read_slide_page_thumbnail",
+  ].map((t) => `mcp__claude_ai_${t}`)];
+
+/** GitHub reads: none writes a file or changes GitHub, so the Shuttle, unsandboxed, may run them too. */
+const GH_READ = ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh pr status", "gh run list", "gh run view",
+  "gh workflow list", "gh workflow view", "gh issue list", "gh issue view", "gh repo view", "gh release list",
+  "gh release view", "gh search", "gh status"];
+
+/** Reader runs (ingest and automations): every read tool, Write and Edit, no shell. */
 export const READER_PERMISSIONS = {
   permissionMode: "acceptEdits",
-  allowedTools: ["Read", "Write", "Edit", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch",
-    "mcp__claude_ai_Claude_Docs__read", "mcp__claude_ai_Claude_Docs__guide"],
+  allowedTools: [...READ_TOOLS, "Write", "Edit"],
   // Leaving Bash off the allow-list is not enough: acceptEdits auto-approves read-only shell commands.
   disallowedTools: ["Bash"],
 };
@@ -33,18 +48,19 @@ export function retroPermissions(reader: { allowedTools: string[]; disallowedToo
 /** Threads, unless config.agent overrides them. */
 export const THREAD_PERMISSIONS = {
   permissionMode: "auto",
-  allowedTools: ["Read", "Write", "Edit", "Glob", "Grep"],
+  allowedTools: [...READ_TOOLS, "Write", "Edit"],
 };
 
 /**
- * The Shuttle changes files only through Loom's tools (ADR 0031). Bash runs only the read-only commands
- * listed; any other is refused (ADR 0035). No find, sed, awk, rg or git log: each can write a file or run a program.
+ * The Shuttle changes files only through Loom's tools (ADR 0031) and reads freely (ADR 0041). Bash runs
+ * only the read-only commands listed, GitHub reads included; any other is refused (ADR 0035). No find,
+ * sed, awk, rg or git log: unsandboxed, each can write a file or run a program.
  */
 export const SHUTTLE_PERMISSIONS = {
   permissionMode: "default",
-  tools: ["Read", "Glob", "Grep", "Bash"],
-  allowedTools: ["Read", "Glob", "Grep", "mcp__loom",
-    ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status"].map((c) => `Bash(${c}:*)`)],
+  tools: ["Read", "Glob", "Grep", "Bash", "WebFetch", "WebSearch"],
+  allowedTools: ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "mcp__loom",
+    ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status", ...GH_READ].map((c) => `Bash(${c}:*)`)],
 };
 
 /** The project whose Threads develop Loom itself and get the limits below in place of config.agent's. */
@@ -53,9 +69,14 @@ export const LOOM_PROJECT = "loom";
 /** The safe Bash list: given the sandbox, none of these writes outside the two folders or runs an arbitrary program. */
 const SAFE_BASH = [
   "ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "pwd", "date -u", "sort", "uniq", "mkdir -p",
-  "git status", "git diff", "git log", "git show", "git add", "git commit", "git switch", "git branch", "git restore",
-  "git mv", "git rm", "git merge --ff-only", "git rebase origin/main", "git fetch origin", "git push origin", "git push -u origin",
-  "gh pr create", "gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh pr comment", "gh pr edit",
+  "echo", "which", "file", "du", "cut", "tr", "comm", "cmp", "nl", "basename", "dirname", "realpath", "shasum", "uname",
+  "git status", "git diff", "git log", "git show", "git rev-parse", "git merge-base", "git ls-files", "git blame",
+  "git grep", "git ls-remote", "git describe", "git cat-file", "git shortlog", "git worktree list",
+  "git stash list", "git config --get",
+  "git add", "git commit", "git switch", "git branch", "git restore", "git mv", "git rm", "git merge --ff-only",
+  "git merge origin/main", "git rebase origin/main", "git rebase --continue", "git rebase --skip", "git rebase --abort",
+  "git merge --abort", "git fetch origin", "git push origin", "git push -u origin", "git push --force-with-lease origin",
+  ...GH_READ, "gh pr create", "gh pr comment", "gh pr edit", "gh pr ready",
   "bun test", "bun run typecheck", "bun run e2e", "bun run usage", "bun run telemetry",
 ];
 
@@ -71,7 +92,8 @@ export function loomThreadPermissions(appRoot: string, data: string) {
   return {
     permissionMode: "dontAsk",
     // An Edit rule covers Write too; "//" marks an absolute path.
-    allowedTools: ["Read", "Glob", "Grep", "Skill", ...roots.map((r) => `Edit(/${r}/**)`), ...SAFE_BASH.map((c) => `Bash(${c}:*)`)],
+    // Agent: a skill's subagents (code review) run under these same limits.
+    allowedTools: [...READ_TOOLS, "Skill", "Agent", ...roots.map((r) => `Edit(/${r}/**)`), ...SAFE_BASH.map((c) => `Bash(${c}:*)`)],
     settings: {
       sandbox: {
         enabled: true,
@@ -88,7 +110,8 @@ export function loomThreadPermissions(appRoot: string, data: string) {
         // command still goes through the sandbox's proxy, so e2e's sessions need the API listed too.
         network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
       },
-      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
+      // GIT_EDITOR: git rebase --continue and git merge keep the message instead of waiting on an editor.
+      env: { TMPDIR: tmp, BUN_INSTALL_CACHE_DIR: join(tmp, "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
     },
   };
 }

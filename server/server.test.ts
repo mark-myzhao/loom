@@ -229,10 +229,13 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
 
   expect(spec.permissionMode).toBe("dontAsk");
   // The data directory lies outside the app root here, so it is named too.
-  expect(spec.allowedTools.filter((r: string) => !r.startsWith("Bash("))).toEqual(["Read", "Glob", "Grep", "Skill", `Edit(/${app}/**)`, `Edit(/${data}/**)`]);
-  for (const rule of ["Bash(git push origin:*)", "Bash(gh pr create:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)"]) expect(spec.allowedTools).toContain(rule);
-  for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash", "git push --force"])
-    expect(spec.allowedTools.some((r: string) => r.startsWith(`Bash(${left}`))).toBe(false);
+  // Reads are open; writes only by path.
+  expect(spec.allowedTools.filter((r: string) => /^(Write|Edit)/.test(r))).toEqual([`Edit(/${app}/**)`, `Edit(/${data}/**)`]);
+  for (const rule of ["Read", "WebFetch", "mcp__claude_ai_Claude_Docs__read", "Skill", "Agent", "Bash(git push origin:*)", "Bash(gh pr create:*)",
+    "Bash(gh run view:*)", "Bash(git rev-parse:*)", "Bash(git rebase --continue:*)", "Bash(git rebase --skip:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)"]) expect(spec.allowedTools).toContain(rule);
+  // A rule Bash(<prefix>:*) allows every command that starts with <prefix>.
+  for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash pop", "git push --force", "git remote add"])
+    expect(spec.allowedTools.some((r: string) => r.startsWith("Bash(") && left.startsWith(r.slice(5, -3)))).toBe(false);
   expect(spec.settings).toEqual({
     sandbox: {
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
@@ -240,7 +243,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
       filesystem: { allowWrite: [app, data] },
       network: { allowedDomains: ["github.com", "api.github.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
     },
-    env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), GH_NO_UPDATE_NOTIFIER: "1" },
+    env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
   });
   expect(existsSync(join(app, ".tmp"))).toBe(true);
 
@@ -359,6 +362,12 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
   const plain = await call("POST", `/automations/${other.id}/run`, {}, token);
   expect([plain.spec.permissionMode, plain.spec.disallowedTools]).toEqual(["acceptEdits", ["Bash"]]);
   await until(plain.id, "done");
+
+  // A reader list saved before a read tool was added still gets it, and keeps what the owner added.
+  await call("PUT", "/config", { reader: { allowedTools: ["Read", "mcp__slack__read"] } }, token);
+  const saved = await call("POST", `/automations/${other.id}/run`, {}, token);
+  expect(saved.spec.allowedTools).toEqual(expect.arrayContaining(["mcp__slack__read", "mcp__claude_ai_Google_Docs__read_doc", "WebFetch"]));
+  await until(saved.id, "done");
 
   const run = await call("POST", `/automations/${retro.id}/run`, {}, token);
   expect(run.spec.permissionMode).toBe("dontAsk");
