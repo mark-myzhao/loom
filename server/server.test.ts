@@ -42,6 +42,7 @@ printf '%s\\n' "$*" >> "${ghLog}"
 case "$*" in
   "pr view "*/pull/1" --json state"*) echo MERGED;;
   "pr view "*/pull/2" --json state"*) echo CLOSED;;
+  "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*" --json state"*) echo OPEN;;
   "pr checks "*/pull/11) exit 1;;
   "pr checks "*) exit 0;;
@@ -278,6 +279,17 @@ test("a Thread's worktree branches from a freshly fetched origin/main", async ()
   expect(git(repo, "rev-parse", "origin/main")).toBe(git(origin, "rev-parse", "main"));
   expect(run.spec.settings).toEqual({ worktree: { baseRef: "fresh" } });
   expect(readFileSync(`${sent}.args`, "utf8")).toContain(`--settings {"worktree":{"baseRef":"fresh"}}`);
+
+  // T-043: a Thread asked to fix up an open PR starts detached on that PR's head, which a worktree may hold.
+  git(origin, "switch", "-q", "-c", "fix-me");
+  git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "the PR");
+  git(origin, "switch", "-q", "main");
+  const fix = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo, instructions: "fix up PR #7: the review's findings" }, token);
+  await until(fix.id, "done");
+  expect(fix.spec.cwd).toStartWith(join(repo, ".claude", "worktrees", "dash-t-001-"));
+  expect([fix.spec.worktree, fix.spec.settings]).toEqual([undefined, undefined]);
+  expect(git(fix.spec.cwd, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "fix-me"));
+  expect(git(fix.spec.cwd, "branch", "--show-current")).toBe("");
 
   // With the data folder inside the repository, Loom makes the worktree, so the Thread may edit its task.
   await stop();
