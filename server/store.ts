@@ -13,6 +13,7 @@ import {
   type SourceKind, type Task, type TaskStatus, type TimelineEvent,
 } from "./types";
 import { READER_PERMISSIONS, THREAD_PERMISSIONS } from "./permissions";
+import { getRun, listRuns } from "./runs";
 
 export const APP_ROOT = resolve(import.meta.dir, "..");
 export const DATA = resolve(process.env.DASH_DATA_DIR || join(APP_ROOT, "data"));
@@ -632,12 +633,18 @@ export function readTimeline(slug: string, id: string): TimelineEvent[] {
 
 // ---------- derived status ----------
 
-/** A task's Threads, numbered by the order their runs started on its timeline; `run` is missing when its record is gone. */
+/**
+ * A task's Threads, numbered in the order their runs started; `run` is missing when its record is gone.
+ * A Thread can rewrite its timeline and drop the start events, so Loom's run records count too, and a
+ * later run never takes an earlier one's number. Run ids start with a UTC timestamp, so they sort by time.
+ */
 export function threadsOf(slug: string, id: string, log = readTimeline(slug, id)): { address: string; time: string; run?: RunMeta }[] {
-  return log.filter((e) => e.type === "run" && e.detail.startsWith("started")).map((start, i) => ({
+  const starts = new Map(log.filter((e) => e.type === "run" && e.detail.startsWith("started")).map((e) => [/run (\S+)$/.exec(e.detail)?.[1] ?? "", e.time]));
+  for (const r of listRuns()) if (r.kind === "task" && r.project === slug && r.taskId === id && !starts.has(r.id)) starts.set(r.id, r.createdAt);
+  return [...starts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([run, time], i) => ({
     address: `${id}.${i + 1}`,
-    time: start.time,
-    run: readJson<RunMeta>(join(runsDir(), `${/run (\S+)$/.exec(start.detail)?.[1]}.json`)),
+    time,
+    run: getRun(run) ?? readJson<RunMeta>(join(runsDir(), `${run}.json`)),
   }));
 }
 
@@ -1110,7 +1117,7 @@ const hasSection = (text: string, section?: string) =>
 
 /**
  * A project's nodes, each with its one-line card, and its edges: derived from the files and run
- * records on every call, never stored. A Thread is numbered by the order of its task's run events.
+ * records on every call, never stored. A Thread is numbered by the order its run started (threadsOf).
  */
 export function projectGraph(slug: string): { nodes: GraphNode[]; edges: GraphEdge[] } {
   const p = readProject(slug);
