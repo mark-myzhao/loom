@@ -223,7 +223,7 @@ If you cannot go on without a decision a note from the owner can settle, ask one
 ${pr
   ? `1. In the task file, set frontmatter status back to "review" and updated to ${today()}; change nothing else in it.`
   : `1. In the task file: tick the "Things to do" and "Exit criteria" items you completed (\`- [x]\`), and set updated to ${today()}. Set frontmatter status to "review" if the work is ready for the owner to look at, or if you stopped short for any other reason than those below (say what is left). If it waits on another task, add that task's address to \`after\` (comma-separated, \`T-005\` or \`other-project/T-004\`) and leave the status. If something a note from the owner cannot settle holds it (a person, an outside system), set status to "blocked" and start your report with who or what it waits on. Leave the rest of the body as it is.`}
-2. Append your report to the task's timeline, ${taskLogFile(p.slug, task.id)} (create it if missing), as one entry in exactly this form:
+2. Append your report to the task's timeline, ${taskLogFile(p.slug, task.id)} (create it if missing; never write over the events already in it), as one entry in exactly this form:
 
 <!-- event: <current ISO time> | ${address} | comment -->
 ## Thread report
