@@ -33,7 +33,8 @@ done
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged, PR 2 closed, any other open. For the merge
 // rule, PR 11's checks are red, 12 conflicts, 13 changes a protected file, 14 an ADR already on main,
-// 19 answers with what is not JSON; any other PR is green, clean, adds an ADR and merges.
+// 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
+// green, clean, adds an ADR and merges.
 const ghLog = join(data, "gh.log");
 const files = (path: string, changeType: string) => JSON.stringify({ mergeable: "MERGEABLE", files: [{ path, changeType }] });
 mkdirSync(join(data, "bin"));
@@ -45,6 +46,7 @@ case "$*" in
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*" --json state"*) echo OPEN;;
   "pr checks "*/pull/11) exit 1;;
+  "pr checks "*/pull/20) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; };;
   "pr checks "*) exit 0;;
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
   "pr view "*/pull/13" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
@@ -543,6 +545,12 @@ test("the merge rule refuses a PR, with one question, unless a fresh review run 
   }
   expect(readFileSync(ghLog, "utf8")).not.toContain("pr merge");
 }, 60_000);
+
+test("T-049: an approved PR whose checks passed is merged though gh failed once to read them", async () => {
+  const { id, wrote, task } = await review(20);
+  expect(wrote.map((e: any) => e.body)).toEqual([`Merged https://github.com/o/r/pull/20 on ${id}.1's approve.`]);
+  expect(task.status).toBe("done");
+}, 30_000);
 
 /** Commits a server/index.ts to the scratch origin's main from a second clone. */
 function pushServer(source: string) {

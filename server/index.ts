@@ -631,11 +631,20 @@ async function mcp(req: Request): Promise<Response> {
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const prsCheckedAt = new Map<string, number>();
 
-/** Runs gh and answers with its trimmed output, or undefined when it fails. */
+/**
+ * Runs gh and answers with its trimmed output, or undefined when it fails three times: GitHub's API
+ * fails now and then (a timeout, a 5xx), and one such failure must not read as a red check. Each
+ * failure's stderr goes to the server log, so the reason is kept.
+ */
 async function gh(...args: string[]): Promise<string | undefined> {
-  const proc = Bun.spawn(["gh", ...args], { cwd: store.APP_ROOT, stdin: "ignore", stdout: "pipe", stderr: "ignore", env: { ...process.env, GH_NO_UPDATE_NOTIFIER: "1" } });
-  const out = await new Response(proc.stdout).text();
-  return (await proc.exited) === 0 ? out.trim() : undefined;
+  for (let attempt = 1; ; attempt++) {
+    const proc = Bun.spawn(["gh", ...args], { cwd: store.APP_ROOT, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { ...process.env, GH_NO_UPDATE_NOTIFIER: "1" } });
+    const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    if ((await proc.exited) === 0) return out.trim();
+    console.error(`gh ${args.join(" ")} failed (attempt ${attempt}): ${err.trim()}`);
+    if (attempt === 3) return undefined;
+    await Bun.sleep(2_000);
+  }
 }
 
 /**

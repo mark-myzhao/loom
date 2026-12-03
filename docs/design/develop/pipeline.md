@@ -29,7 +29,7 @@ Code in the server, run when a review Thread ends. It merges with `gh pr merge -
 3. `gh pr view --json mergeable` says it merges cleanly.
 4. No **protected path** changed: `server/permissions.ts`, `CLAUDE.md`, `AGENTS.md`, `plugins/`, `.claude/`, `.github/`, `package.json`, `bun.lock`, `scripts/e2e.ts`, and any ADR file that already exists on `main`. A new ADR is fine; a changed one reverses a decision.
 
-When any condition fails, or a check errors instead of answering (gh missing, output that is not JSON), the task goes to `review` with one question for the digest. Protected paths are the files that hold the constraints, the pipeline and the dependencies, so the pipeline can never loosen its own limits without the owner. No Thread ever runs `gh pr merge`: a rule in code cannot be talked into a merge.
+When any condition fails, or a check errors instead of answering (gh missing, output that is not JSON), the task goes to `review` with one question for the digest. Each gh call is tried three times, 2 seconds apart, and each failure's stderr goes to the server log: GitHub's API fails now and then, and one failed `gh pr checks` would otherwise read as red CI. Protected paths are the files that hold the constraints, the pipeline and the dependencies, so the pipeline can never loosen its own limits without the owner. No Thread ever runs `gh pr merge`: a rule in code cannot be talked into a merge.
 
 ## Seeing merges
 
