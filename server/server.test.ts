@@ -249,7 +249,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   expect(spec.settings).toEqual({
     sandbox: {
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
-      excludedCommands: ["bun run e2e *"], enableWeakerNetworkIsolation: true,
+      enableWeakerNetworkIsolation: true,
       filesystem: { allowWrite: [app, data] },
       network: { allowedDomains: ["github.com", "api.github.com", "*.githubusercontent.com", "api.anthropic.com"], allowLocalBinding: true, allowMachLookup: ["com.apple.FSEvents"] },
     },
