@@ -433,7 +433,10 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
   const text = wake ? "" : needText(textIn);
   const cfg = store.loadConfig();
   const last = getRun(store.loadState().shuttle ?? "");
-  if (last && (last.status === "queued" || last.status === "running")) bad("the Shuttle is still answering", 409);
+  if (last && (last.status === "queued" || last.status === "running")) {
+    const at = last.waitingUntil && new Date(last.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    bad(at ? `the Shuttle hit the usage limit and carries on at ${at}` : "the Shuttle is still answering", 409);
+  }
   writeShuttleSessions();
   const ended = listRuns().filter((r) => r.kind !== "shuttle" && r.endedAt && r.endedAt > (last?.endedAt ?? "")).slice(0, 10);
   // The task Loom restarted for counts as one whose Thread ended, so its approved follow-on may start now.
