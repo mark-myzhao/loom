@@ -8,7 +8,7 @@ import {
 } from "./store";
 import type { Config, Project, Task } from "./types";
 
-const opening = () => `Today is ${today()} and the time is ${nowIso()} (use it for timeline events).`;
+const opening = () => `Today is ${today()} and the time is ${nowIso()}.`;
 
 function owner(cfg: Config): string {
   if (cfg.ownerName.trim()) return `The dashboard owner is ${cfg.ownerName.trim()}.`;

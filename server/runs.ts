@@ -341,7 +341,8 @@ async function execute(a: Active, job: Job) {
     return execute(a, { ...job, prompt, resume: true });
   }
   // A usage limit waits for its reset, a minute past it, and carries on once. Without a proc the
-  // run frees its slot, and a note sent meanwhile waits in `pending` for the resume.
+  // run frees its slot, and a note sent meanwhile waits in `pending` for the resume. The resume
+  // goes back through the queue, since the limit stops every run at once and all reset together.
   if (limited && meta.sessionId && !a.retried) {
     a.retried = true;
     a.proc = undefined;
@@ -350,14 +351,18 @@ async function execute(a: Active, job: Job) {
     saveMeta(meta);
     pump();
     await new Promise<void>((resolve) => {
-      a.wake = resolve;
-      setTimeout(resolve, Math.max(0, until - Date.now()));
+      const timer = setTimeout(resolve, Math.max(0, until - Date.now()));
+      a.wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
     });
     delete meta.waitingUntil;
     if (a.stopRequested) return finish(a, "stopped");
     const prompt = `Loom: ${nowIso()}\nThe usage limit has reset; carry on from where you stopped.`;
     emit(a, { type: "dash_user", text: prompt, time: nowIso() });
-    return execute(a, { ...job, prompt, resume: true });
+    queue.push({ ...job, prompt, resume: true });
+    return pump();
   }
   if (code !== 0 || resultError) {
     const error = stderr.trim().slice(-1500) || (resultError ? resultText : "") || `${shell ? "the command" : "claude"} exited with code ${code}`;
