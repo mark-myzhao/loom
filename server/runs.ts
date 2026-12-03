@@ -32,8 +32,9 @@ interface Active {
   input?: import("bun").FileSink;
   pending: string[];
   stopRequested?: boolean;
-  /** Carried on once after an overloaded API, and once after a usage limit: each has its own flag. */
+  /** Carried on once after an overloaded API (529). */
   retried?: boolean;
+  /** Waited once for a usage limit to reset; apart from `retried`, so a run can do both. */
   waited?: boolean;
   /** Ends the wait for a usage limit's reset early, when the run is stopped. */
   wake?: () => void;

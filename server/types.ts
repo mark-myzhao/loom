@@ -8,6 +8,9 @@ export type SourceKind = "gdoc" | "slack" | "github" | "url" | "note";
 export const TASK_STATUSES: TaskStatus[] = ["todo", "in-progress", "blocked", "review", "done", "cancelled"];
 /** Done or cancelled: no longer open, holds no other task, off the board. */
 export const isClosed = (s: TaskStatus) => s === "done" || s === "cancelled";
+/** What a run waiting out a usage limit shows: when it carries on, as a local clock time. */
+export const carriesOnAt = (waitingUntil: string) =>
+  `usage limit: carries on at ${new Date(waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 export const PRIORITIES: Priority[] = ["p0", "p1", "p2", "p3"];
 export const PROJECT_STATUSES: ProjectStatus[] = ["active", "paused", "done"];
 export const SOURCE_KINDS: SourceKind[] = ["gdoc", "slack", "github", "url", "note"];

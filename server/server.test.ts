@@ -655,7 +655,7 @@ const waiting = async (runId: string) => {
 test("T-046: a message to the Shuttle waiting on a usage limit is told until when", async () => {
   const run = await call("POST", "/shuttle", { text: "LONGLIMIT now" });
   await waiting(run.id);
-  expect((await call("POST", "/shuttle", { text: "still there?" })).error).toStartWith("the Shuttle hit the usage limit and carries on at ");
+  expect((await call("POST", "/shuttle", { text: "still there?" })).error).toStartWith("the Shuttle hit the usage limit: carries on at ");
   await until(run.id, "done");
 }, 20_000);
 
@@ -666,13 +666,16 @@ test("T-046: a Thread waiting on a usage limit frees its slot, keeps a note for 
   for (const body of ["LONGLIMIT", "", "LONGLIMIT"]) await call("POST", `/projects/${p.slug}/tasks`, { title: "Wait", body: `## Context\n${body}\n` });
   const delegate = (id: string) => call("POST", `/projects/${p.slug}/tasks/${id}/delegate`, { repoPath: repo }, token);
 
+  // One run at a time, and the waiting Thread holds no slot: the next one runs to its end meanwhile.
+  // Were the slot held, T-002 would start only once T-001 had finished its wait.
+  await call("PUT", "/config", { maxConcurrentRuns: 1 }, token);
   const limited = await delegate("T-001");
   await waiting(limited.id);
-  // One run at a time, and the waiting Thread holds no slot: the next one runs to its end meanwhile.
   const other = await delegate("T-002");
   await until(other.id, "done");
   expect((await call("GET", `/runs/${other.id}`)).status).toBe("done");
   expect((await call("GET", `/runs/${limited.id}`)).waitingUntil).toBeDefined();
+  await call("PUT", "/config", { maxConcurrentRuns: 3 }, token);
   expect((await call("POST", `/projects/${p.slug}/tasks/T-001/note`, { text: "use the new route" }, token)).delivered).toBe(1);
   await until(limited.id, "done");
   const log = readFileSync(sent, "utf8");
@@ -681,7 +684,7 @@ test("T-046: a Thread waiting on a usage limit frees its slot, keeps a note for 
   const stopped = await delegate("T-003");
   await waiting(stopped.id);
   expect((await call("POST", `/runs/${stopped.id}/stop`, {}, token)).ok).toBe(true);
-  await Bun.sleep(300);
+  await until(stopped.id, "stopped");
   expect(await call("GET", `/runs/${stopped.id}`)).toMatchObject({ status: "stopped" });
   expect((await call("GET", `/runs/${stopped.id}`)).waitingUntil).toBeUndefined();
 }, 30_000);

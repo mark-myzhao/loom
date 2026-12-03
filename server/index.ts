@@ -12,7 +12,7 @@ import * as store from "./store";
 import { DATA, HttpError } from "./store";
 import { readTelemetry, track } from "./telemetry";
 import { compact, usageRows } from "./usage";
-import { BOARD_GROUPS, CACHE_COLD_MS, EFFORTS, isClosed, MODELS, ownerText, type Automation, type BoardRow, type Config, type Override, type RunMeta, type RunSpec, type Snapshot, type Task, type TaskDetail, type TaskSummary } from "./types";
+import { BOARD_GROUPS, CACHE_COLD_MS, carriesOnAt, EFFORTS, isClosed, MODELS, ownerText, type Automation, type BoardRow, type Config, type Override, type RunMeta, type RunSpec, type Snapshot, type Task, type TaskDetail, type TaskSummary } from "./types";
 
 const PORT = Number(process.env.PORT) || 4400;
 const PROD = process.env.NODE_ENV === "production";
@@ -378,7 +378,7 @@ function board(): BoardRow[] {
     const working = threads.filter(({ run }) => run.status === "running" || run.status === "queued");
     for (const { address, run } of working) {
       const detail = run.waitingUntil
-        ? `usage limit: carries on at ${new Date(run.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+        ? carriesOnAt(run.waitingUntil)
         : run.status === "running" ? `${run.turns} turns · ${compact(run.peakContext ?? 0)} context` : "waiting for a free slot";
       rows.push({ ...row, group: "Working", state: run.status as "running" | "queued", detail, address, runId: run.id });
     }
@@ -434,8 +434,7 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
   const cfg = store.loadConfig();
   const last = getRun(store.loadState().shuttle ?? "");
   if (last && (last.status === "queued" || last.status === "running")) {
-    const at = last.waitingUntil && new Date(last.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    bad(at ? `the Shuttle hit the usage limit and carries on at ${at}` : "the Shuttle is still answering", 409);
+    bad(last.waitingUntil ? `the Shuttle hit the ${carriesOnAt(last.waitingUntil)}` : "the Shuttle is still answering", 409);
   }
   writeShuttleSessions();
   const ended = listRuns().filter((r) => r.kind !== "shuttle" && r.endedAt && r.endedAt > (last?.endedAt ?? "")).slice(0, 10);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BOARD_GROUPS, CACHE_COLD_MS, isClosed, type BoardRow, type Override, type RunMeta } from "../../server/types";
+import { BOARD_GROUPS, CACHE_COLD_MS, carriesOnAt, isClosed, type BoardRow, type Override, type RunMeta } from "../../server/types";
 import { compact } from "../../server/usage";
 import { api, buildTree, enc, GROUPS, isLive, onSubmitKey, sortTasks, taskHref, useApp } from "../lib";
 import { Composer, Empty, RunList, RunPill, ShuttleMark, TaskRow, ThreadMark } from "../ui";
@@ -15,7 +15,7 @@ export function Shuttle() {
   const warm = live || (!!run?.endedAt && Date.now() - Date.parse(run.endedAt) < CACHE_COLD_MS);
   const lines = useRunLines(run?.id, live);
   // A usage limit holds the Shuttle until its reset; the owner sees until when.
-  const waits = live && run.waitingUntil && `usage limit: carries on at ${new Date(run.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  const waits = live && run.waitingUntil && carriesOnAt(run.waitingUntil);
   const feed = useRef<HTMLDivElement>(null);
   useEffect(() => {
     feed.current?.scrollTo({ top: feed.current.scrollHeight });
