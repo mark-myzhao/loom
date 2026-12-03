@@ -250,6 +250,18 @@ export function Settings({ onClose }: { onClose: () => void }) {
         <h3 className="label">Shuttle</h3>
         <label>Model <small>Empty uses the CLI default.</small><input value={c.shuttleModel} onChange={(e) => set({ shuttleModel: e.target.value })} /></label>
 
+        {c.charter && (
+          <>
+            <h3 className="label">Charter</h3>
+            <label>Daily retro <small>Its end starts the Shuttle's daily turn on {c.charter.project}: triage and the digest.</small>
+              <select value={c.charter.retro ?? ""} onChange={(e) => set({ charter: { ...c.charter!, retro: e.target.value || undefined } })}>
+                <option value="">None</option>
+                {snap.automations.filter((a) => a.kind === "claude").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>
+          </>
+        )}
+
         <h3 className="label">Sessions that read sources</h3>
         <label>Model <small>Empty uses the CLI default.</small><input value={c.reader.model} onChange={(e) => reader({ model: e.target.value })} /></label>
         <label>Permission mode<input value={c.reader.permissionMode} onChange={(e) => reader({ permissionMode: e.target.value })} /></label>
