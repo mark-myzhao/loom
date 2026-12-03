@@ -31,7 +31,8 @@ while read -r line; do
 done
 `);
 chmodSync(fakeClaude, 0o755);
-// A stand-in for gh on the server's PATH: PR 1 is merged, PR 2 closed, any other open. For the merge
+// A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PR 4 merged into a
+// stacked branch, any other open. For the merge
 // rule, PR 11's checks are red, 12 conflicts, 13 changes a protected file, 14 an ADR already on main,
 // 19 answers with what is not JSON; any other PR is green, clean, adds an ADR and merges.
 const ghLog = join(data, "gh.log");
@@ -40,10 +41,11 @@ mkdirSync(join(data, "bin"));
 writeFileSync(join(data, "bin", "gh"), `#!/bin/sh
 printf '%s\\n' "$*" >> "${ghLog}"
 case "$*" in
-  "pr view "*/pull/1" --json state"*) echo MERGED;;
-  "pr view "*/pull/2" --json state"*) echo CLOSED;;
+  "pr view "*/pull/1" --json state,baseRefName"*) echo MERGED main;;
+  "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main;;
+  "pr view "*/pull/4" --json state,baseRefName"*) echo MERGED t-001-stack;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
-  "pr view "*" --json state"*) echo OPEN;;
+  "pr view "*" --json state,baseRefName"*) echo OPEN main;;
   "pr checks "*/pull/11) exit 1;;
   "pr checks "*) exit 0;;
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
@@ -500,6 +502,26 @@ test("T-039: a merge records itself on a task with an open exit criterion and le
   const { task, timeline } = await detail();
   expect(task.status).toBe("review");
   expect(timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/1. 1 exit criteria still open, so it stays in review." });
+});
+
+test("T-042: a PR merged into a stacked branch leaves its task's status as it was", async () => {
+  const p = await call("POST", "/projects", { name: "Stacked" });
+  const ids: string[] = [];
+  for (const urls of ["pull/4", "pull/1 and https://github.com/o/r/pull/4"]) {
+    const t = await call("POST", `/projects/${p.slug}/tasks`, { title: urls, status: "review" });
+    appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/${urls}.\n`);
+    ids.push(t.id);
+  }
+  const asked = () => (existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter((l) => l.includes("pull/4 --json state")).length : 0);
+  const before = asked();
+  await call("GET", "/state");
+  for (let i = 0; i < 100 && asked() < before + 2; i++) await Bun.sleep(50);
+  await Bun.sleep(100);
+  for (const id of ids) {
+    const { task, timeline } = await call("GET", `/projects/${p.slug}/tasks/${id}`);
+    expect(task.status).toBe("review");
+    expect(timeline.at(-1).body).toStartWith("## Thread report");
+  }
 });
 
 /**

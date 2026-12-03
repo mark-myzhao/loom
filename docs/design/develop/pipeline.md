@@ -33,7 +33,7 @@ When any condition fails, or a check errors instead of answering (gh missing, ou
 
 ## Seeing merges
 
-When the board loads, and at most once a minute, the server runs `gh pr view --json state` for each task in `review` that names a PR. A PR the owner merged by hand is recorded on its task with a "Merged" comment; a closed one gets a question.
+When the board loads, and at most once a minute, the server runs `gh pr view --json state,baseRefName` for each task in `review` that names a PR. A PR the owner merged by hand into `main` is recorded on its task with a "Merged" comment; one merged into a stacked branch is not, since its work is not on `main` yet; a closed one gets a question.
 
 A merge, by hand or by the merge rule, moves its task to `done` only when every exit criterion is ticked. With one still open (a criterion that needs the merged code live, say) the task stays in `review` and the comment says how many are open, so the Shuttle or the owner carries it on instead of reopening a `done` task. A PR the timeline already records as merged is never recorded again, so neither a restart nor a task reopened after its merge sees the same merge twice ([ADR 0047](../../adr/0047-a-merge-closes-a-task-only-when-its-exit-criteria-hold.md)).
 

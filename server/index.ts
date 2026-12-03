@@ -640,7 +640,7 @@ async function gh(...args: string[]): Promise<string | undefined> {
 
 /**
  * Each task in review whose latest Thread report names PRs, at most once a minute: when all of them
- * are merged, by Loom or by the owner's hand, the merge is recorded, and the task is done unless an
+ * are merged into main, by Loom or by the owner's hand, the merge is recorded, and the task is done unless an
  * exit criterion is open; one closed unmerged asks the owner. A PR the timeline already records as
  * merged is not seen again, so neither a restart nor a reopened task records the same merge twice.
  */
@@ -655,9 +655,10 @@ async function seeMerges() {
       const prs = [...new Set(report?.body.match(PR_URL) ?? [])].filter((pr) => !recorded.includes(pr));
       if (!prs.length) continue;
       prsCheckedAt.set(key, Date.now());
-      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state", "-q", ".state")));
-      const closed = prs.filter((_, i) => states[i] === "CLOSED");
-      if (states.every((s) => s === "MERGED")) {
+      // A PR merged into a stacked branch is not on main yet, so it counts as not merged.
+      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state,baseRefName", "-q", '.state + " " + .baseRefName')));
+      const closed = prs.filter((_, i) => states[i]?.startsWith("CLOSED "));
+      if (states.every((s) => s === "MERGED main")) {
         const exit = store.countChecklist(store.extractSection(t.body, "Exit criteria"));
         const open = exit.total - exit.checked;
         store.patchTask(slug, t.id, { status: open ? "review" : "done", comment: `Merged: ${prs.join(", ")}${open ? `. ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
