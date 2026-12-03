@@ -14,7 +14,7 @@ The board's seven states mix three things: how far the task is, what holds it, a
 | --- | --- | --- |
 | Task status | todo, in-progress, blocked, review, done, cancelled | stored in the task file; blocked is also derived |
 | Waiting on, for a blocked task | human, task | derived from why it is blocked |
-| Thread state | queued, running, asks, ended, failed | derived from the run and the timeline |
+| Thread state | queued, running, waiting, asks, ended, failed | derived from the run and the timeline |
 
 Derived values are computed on every read ([ADR 0006](../../adr/0006-board-derived-from-files.md)).
 
@@ -55,6 +55,7 @@ Human comes first when a task is blocked both ways, since someone can act on it 
 | --- | --- |
 | queued | its run is `queued` |
 | running | its run is `running` |
+| waiting | its run is live with a `waitingUntil`: a usage limit stopped it and it resumes after the reset ([dispatch](dispatch.md)) |
 | asks | its latest `question` has no note from the owner after it (a question Loom asked is also settled by a later comment of Loom's) |
 | ended | its run finished |
 | failed | its run failed, was stopped or was interrupted, and no later Thread continues it |

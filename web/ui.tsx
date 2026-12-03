@@ -56,8 +56,12 @@ export function Prio({ p }: { p: Priority }) {
   return <span className={`prio prio-${p}`}>{p.toUpperCase()}</span>;
 }
 
-/** A Thread that ended on a question the owner has not answered reads "asks", not "done" (threads/states.md). */
-const runState = (board: BoardRow[], run: RunMeta) => (board.some((b) => b.state === "asks" && b.runId === run.id) ? "asks" : run.status);
+/**
+ * A Thread that ended on a question the owner has not answered reads "asks", not "done", and one
+ * waiting for the usage limit to reset reads "waiting" (threads/states.md).
+ */
+const runState = (board: BoardRow[], run: RunMeta) =>
+  board.some((b) => b.state === "asks" && b.runId === run.id) ? "asks" : run.waitingUntil && isLive(run) ? "waiting" : run.status;
 
 export function RunPill({ run }: { run: RunMeta }) {
   const state = runState(useApp().snap.board, run);

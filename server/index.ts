@@ -377,7 +377,9 @@ function board(): BoardRow[] {
     const row = { project: slug, taskId: t.id, title: t.title, ...(last ? { address: last.address, runId: last.run.id } : {}) };
     const working = threads.filter(({ run }) => run.status === "running" || run.status === "queued");
     for (const { address, run } of working) {
-      const detail = run.status === "running" ? `${run.turns} turns · ${compact(run.peakContext ?? 0)} context` : "waiting for a free slot";
+      const detail = run.waitingUntil
+        ? `usage limit: carries on at ${new Date(run.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+        : run.status === "running" ? `${run.turns} turns · ${compact(run.peakContext ?? 0)} context` : "waiting for a free slot";
       rows.push({ ...row, group: "Working", state: run.status as "running" | "queued", detail, address, runId: run.id });
     }
     if (block?.on === "human") rows.push({ ...row, group: "Waiting on human", state: block.state, detail: block.detail });

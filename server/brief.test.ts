@@ -25,6 +25,11 @@ test("a Thread's brief is its task's neighbourhood: outlines, earlier Threads, m
   expect(brief).toContain('artifacts/t-001-plan.md  "Plan"');
   expect(brief).toContain("open a pull request against the default branch");
   expect(brief).toContain("name it in your report by its URL");
+  // T-019: a Thread checks the PR it names, reads the clock for its markers, and hands over changes to other tasks.
+  expect(brief).toContain("gh pr view <n> --json state,commits shows it still open and holding your last commit");
+  expect(brief).toContain("read the clock with `date -u +%Y-%m-%dT%H:%M:%S.000Z`");
+  expect(brief).not.toContain("use it for timeline events");
+  expect(brief).toContain('"Needs you: <task address>: <the exact change>"');
   expect(brief).toContain("on its own branch from origin's default branch");
   expect(brief).toContain("one at a time from it, with no cd, &&, ; or $(...)");
   expect(brief).toContain("takes the next number free on both origin's default branch and every open pull request");

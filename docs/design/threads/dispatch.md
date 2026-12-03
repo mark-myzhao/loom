@@ -45,7 +45,11 @@ Step 6 built the board in `board()` beside `talkToShuttle`, and the Shuttle's le
 - **Ingest is the one errand left**: it is not a Thread, does not show on Today, and the Shuttle reports it. The ask and document errands are retired (ADR 0027); a question or a document is a task with a Thread.
 - **Start warns on a task waiting on another**: the task page names the open task and asks before starting, since such a Thread can only report the wait.
 - **An overloaded API gets one more try**: a run whose session ends on a 529, after Claude Code's own retries, is resumed once in the same run with a note to carry on; a second failure fails the run.
+- **A usage limit waits for its reset**: a session that ends on `usage_limit_reached` stays live and reads "waiting", with the time it carries on on its board row, until a minute after the reset its `rate_limit_event` gave (an hour if none). Then it is resumed once, as after a 529, through the queue, so runs the same limit stopped resume within `maxConcurrentRuns`. The wait frees its slot; a note sent meanwhile reaches the resumed session, and Stop ends the wait.
 - **A Thread in a worktree runs plain single commands**: its prompt asks for no `cd`, `&&`, `;` or `$(...)`, which Claude Code's worktree guard refuses.
+- **A Thread reads the clock for its markers**: the time in its brief is when it started, so it stamps each timeline event with `date -u +%Y-%m-%dT%H:%M:%S.000Z`.
+- **A Thread names only a PR that holds its work**: before naming one it checks with `gh pr view` that the PR is open and holds its last commit, since a merged PR takes no new pushes.
+- **A Thread hands a change to another task through its report**: it may not edit another task, so it writes a `Needs you: <task>: <change>` line; the woken Shuttle asks the owner and makes the change on their yes ([ADR 0046](../../adr/0046-a-thread-hands-other-tasks-changes-through-its-report.md)).
 - **A Thread waiting on the owner reads "asks"**: while its question is unanswered, its pill on a task row and its run show "asks", not "done".
 
 ## Developing Loom itself
