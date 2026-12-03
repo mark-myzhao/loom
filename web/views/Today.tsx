@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BOARD_GROUPS, CACHE_COLD_MS, isClosed, type BoardRow, type Override, type RunMeta } from "../../server/types";
+import { BOARD_GROUPS, CACHE_COLD_MS, carriesOnAt, isClosed, type BoardRow, type Override, type RunMeta } from "../../server/types";
 import { compact } from "../../server/usage";
 import { api, buildTree, enc, GROUPS, isLive, onSubmitKey, sortTasks, taskHref, useApp } from "../lib";
-import { Composer, Empty, RunList, ShuttleMark, TaskRow, ThreadMark } from "../ui";
+import { Composer, Empty, RunList, RunPill, ShuttleMark, TaskRow, ThreadMark } from "../ui";
 import { Transcript, useRunLines } from "./RunDrawer";
 
 /** The Shuttle: Loom's resident agent and the owner's one conversation with it, on a page of its own. */
@@ -14,6 +14,8 @@ export function Shuttle() {
   // The next message resumes a warm session and starts a fresh one when the cache has gone cold.
   const warm = live || (!!run?.endedAt && Date.now() - Date.parse(run.endedAt) < CACHE_COLD_MS);
   const lines = useRunLines(run?.id, live);
+  // A usage limit holds the Shuttle until its reset; the owner sees until when.
+  const waits = live && run.waitingUntil && carriesOnAt(run.waitingUntil);
   const feed = useRef<HTMLDivElement>(null);
   useEffect(() => {
     feed.current?.scrollTo({ top: feed.current.scrollHeight });
@@ -39,9 +41,9 @@ export function Shuttle() {
       </header>
       <div className="shuttle-feed" ref={feed}>
         {run && <Transcript lines={lines} chat />}
-        {live && <p className="sysline"><span className="pill live run-running">{run.status}</span></p>}
+        {live && <p className="sysline"><RunPill run={run} />{waits && ` ${waits}`}</p>}
       </div>
-      <Composer label="Message the Shuttle" placeholder={live ? "Shuttle is working…" : "Tell the Shuttle…"} busy={live} model={snap.config.shuttleModel} onSend={send} />
+      <Composer label="Message the Shuttle" placeholder={waits || (live ? "Shuttle is working…" : "Tell the Shuttle…")} busy={live} model={snap.config.shuttleModel} onSend={send} />
     </section>
   );
 }

@@ -32,8 +32,10 @@ interface Active {
   input?: import("bun").FileSink;
   pending: string[];
   stopRequested?: boolean;
-  /** Carried on once after an overloaded API or a usage limit. */
+  /** Carried on once after an overloaded API (529). */
   retried?: boolean;
+  /** Waited once for a usage limit to reset; apart from `retried`, so a run can do both. */
+  waited?: boolean;
   /** Ends the wait for a usage limit's reset early, when the run is stopped. */
   wake?: () => void;
 }
@@ -343,8 +345,8 @@ async function execute(a: Active, job: Job) {
   // A usage limit waits for its reset, a minute past it, and carries on once. Without a proc the
   // run frees its slot, and a note sent meanwhile waits in `pending` for the resume. The resume
   // goes back through the queue, since the limit stops every run at once and all reset together.
-  if (limited && meta.sessionId && !a.retried) {
-    a.retried = true;
+  if (limited && meta.sessionId && !a.waited) {
+    a.waited = true;
     a.proc = undefined;
     const until = (resetsAt || Date.now() + 3_600_000) + 60_000;
     meta.waitingUntil = new Date(until).toISOString();

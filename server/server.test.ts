@@ -10,7 +10,8 @@ const port = 4500 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}/api`;
 // Answers each input message with a result, as Claude Code does with stream-json input, and logs
 // what it was sent. "SLOW" in a message holds the answer for a second; "MARK" sets the task to review;
-// "OVERLOAD" answers with the API's 529; "LIMIT" with the usage limit, which reset a minute ago.
+// "OVERLOAD" answers with the API's 529; "LIMIT", and the carry-on after a 529, with the usage limit,
+// which reset a minute ago, so the run waits no time; "LONGLIMIT" makes it wait five seconds.
 const fakeClaude = join(data, "fake-claude.sh");
 const sent = join(data, "fake-claude.log");
 const taskFile = join(data, "projects", "notes-demo", "tasks", "T-001.md");
@@ -22,8 +23,9 @@ while read -r line; do
   case "$line" in *SLOW*) sleep 1;; esac
   case "$line" in *MARK*) sed -i.bak 's/^status: .*/status: review/' "${taskFile}";; esac
   case "$line" in *OVERLOAD*) echo '{"type":"result","result":"API Error: 529 Overloaded.","is_error":true,"api_error_status":529}'; continue;; esac
-  case "$line" in *LIMIT*)
-    echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'$(( $(date +%s) - 60 ))'}}'
+  case "$line" in *LONGLIMIT*) reset=$(( $(date +%s) - 55 ));; *) reset=$(( $(date +%s) - 60 ));; esac
+  case "$line" in *LIMIT*|*"API was overloaded"*)
+    echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'$reset'}}'
     echo '{"type":"result","result":"You have hit your 5-hour limit","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached"}'; continue;; esac
   echo '{"type":"result","result":"Noted.","is_error":false}'
 done
@@ -81,7 +83,7 @@ const call = async (method: string, path: string, body?: unknown, owner = "") =>
   })).json() as Promise<any>;
 
 async function until(runId: string, status: string) {
-  for (let i = 0; i < 100 && (await call("GET", `/runs/${runId}`)).status !== status; i++) await Bun.sleep(50);
+  for (let i = 0; i < 200 && (await call("GET", `/runs/${runId}`)).status !== status; i++) await Bun.sleep(50);
 }
 
 async function say(text: string): Promise<string> {
@@ -633,10 +635,11 @@ test("the Shuttle's tools answer a write with only the id and what changed", asy
   expect((await tool("thread", { action: "start", project: p.slug, task: "T-001", text: "go" })).text).toBe("the Shuttle starts a Thread only while answering the owner");
 });
 
-test("a session the API overloads carries on once, in the same run", async () => {
+test("T-046: a session the API overloads carries on once, and still waits out a usage limit after it", async () => {
   const id = await say("OVERLOAD now");
   expect((await call("GET", `/runs/${id}`)).status).toBe("done");
-  expect(readFileSync(sent, "utf8")).toContain("The API was overloaded; carry on from where you stopped.");
+  const log = readFileSync(sent, "utf8");
+  expect(log.indexOf("The usage limit has reset; carry on")).toBeGreaterThan(log.indexOf("The API was overloaded; carry on from where you stopped."));
 });
 
 test("T-019: a session the usage limit stops carries on once after the reset, in the same run", async () => {
@@ -644,6 +647,47 @@ test("T-019: a session the usage limit stops carries on once after the reset, in
   expect((await call("GET", `/runs/${id}`)).waitingUntil).toBeUndefined();
   expect(readFileSync(sent, "utf8")).toContain("The usage limit has reset; carry on from where you stopped.");
 });
+
+const waiting = async (runId: string) => {
+  for (let i = 0; i < 100 && !(await call("GET", `/runs/${runId}`)).waitingUntil; i++) await Bun.sleep(50);
+};
+
+test("T-046: a message to the Shuttle waiting on a usage limit is told until when", async () => {
+  const run = await call("POST", "/shuttle", { text: "LONGLIMIT now" });
+  await waiting(run.id);
+  expect((await call("POST", "/shuttle", { text: "still there?" })).error).toStartWith("the Shuttle hit the usage limit: carries on at ");
+  await until(run.id, "done");
+}, 20_000);
+
+test("T-046: a Thread waiting on a usage limit frees its slot, keeps a note for its resume, and stops at once", async () => {
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
+  const p = await call("POST", "/projects", { name: "Wait demo" });
+  for (const body of ["LONGLIMIT", "", "LONGLIMIT"]) await call("POST", `/projects/${p.slug}/tasks`, { title: "Wait", body: `## Context\n${body}\n` });
+  const delegate = (id: string) => call("POST", `/projects/${p.slug}/tasks/${id}/delegate`, { repoPath: repo }, token);
+
+  // One run at a time, and the waiting Thread holds no slot: the next one runs to its end meanwhile.
+  // Were the slot held, T-002 would start only once T-001 had finished its wait.
+  await call("PUT", "/config", { maxConcurrentRuns: 1 }, token);
+  const limited = await delegate("T-001");
+  await waiting(limited.id);
+  const other = await delegate("T-002");
+  await until(other.id, "done");
+  expect((await call("GET", `/runs/${other.id}`)).status).toBe("done");
+  expect((await call("GET", `/runs/${limited.id}`)).waitingUntil).toBeDefined();
+  await call("PUT", "/config", { maxConcurrentRuns: 3 }, token);
+  expect((await call("POST", `/projects/${p.slug}/tasks/T-001/note`, { text: "use the new route" }, token)).delivered).toBe(1);
+  await until(limited.id, "done");
+  const log = readFileSync(sent, "utf8");
+  expect(log.lastIndexOf("Note from the owner: use the new route")).toBeGreaterThan(log.lastIndexOf("The usage limit has reset"));
+
+  const stopped = await delegate("T-003");
+  await waiting(stopped.id);
+  expect((await call("POST", `/runs/${stopped.id}/stop`, {}, token)).ok).toBe(true);
+  await until(stopped.id, "stopped");
+  expect(await call("GET", `/runs/${stopped.id}`)).toMatchObject({ status: "stopped" });
+  expect((await call("GET", `/runs/${stopped.id}`)).waitingUntil).toBeUndefined();
+}, 30_000);
 
 test("a run stopped before its result line is priced from its model calls' usage", async () => {
   await stop();
