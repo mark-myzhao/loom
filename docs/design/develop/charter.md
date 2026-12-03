@@ -31,7 +31,7 @@ It lives in `config.json` because the Shuttle cannot write that file: the server
 | --- | --- | --- | --- | --- |
 | "create … PRs" | a todo task on the board | build Thread | branch from `origin/main`, tests, PR, task `review` | charter budget |
 | "review … PRs" | a build Thread ends with a PR | review Thread, a fresh session on the same task | a verdict event: `approve` or `changes` | charter budget |
-| "merge PRs" | a review Thread ends with `approve` | Loom's server, in code | squash merge, task `done` | the merge rule |
+| "merge PRs" | a review Thread ends with `approve` | Loom's server, in code | squash merge, task `done` once its exit criteria hold | the merge rule |
 | "propose new features" | owner feedback, telemetry signals | Shuttle, in the daily turn | a proposal task and one digest question | the owner's yes |
 | "discover gap in retro" | the 08:00 retro | retro run, then the Shuttle | each finding triaged into a fix task or a question | budget to start |
 | "fix bugs" | a failed run, a refused tool call, an owner complaint | Shuttle files, build Thread fixes | PR | budget, merge rule |

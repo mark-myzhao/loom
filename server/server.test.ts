@@ -460,8 +460,7 @@ test("a task in review is done once every PR its report names is merged; a close
   expect(readFileSync(ghLog, "utf8")).toBe(asked);
 });
 
-// An open bug (server/bugs.test.ts says how these are marked).
-test.failing("T-039 (open): one merged PR writes one Merged event on its task, and a task reopened after it stays open across a restart", async () => {
+test("T-039: one merged PR writes one Merged event on its task, and a task reopened after it stays open across a restart", async () => {
   const p = await call("POST", "/projects", { name: "Merged once" });
   const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 1", status: "review" });
   appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/1.\n`);
@@ -478,6 +477,18 @@ test.failing("T-039 (open): one merged PR writes one Merged event on its task, a
   const { task, timeline } = await detail();
   expect(timeline.filter((e: any) => e.body?.startsWith("Merged:"))).toHaveLength(1);
   expect(task.status).toBe("review");
+});
+
+test("T-039: a merge records itself on a task with an open exit criterion and leaves it in review", async () => {
+  const p = await call("POST", "/projects", { name: "Merged early" });
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 1", status: "review", body: "## Exit criteria\n- [x] Built.\n- [ ] Seen live.\n" });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/1.\n`);
+  const detail = () => call("GET", `/projects/${p.slug}/tasks/${t.id}`);
+  await call("GET", "/state");
+  for (let i = 0; i < 40 && !(await detail()).timeline.at(-1).body?.startsWith("Merged"); i++) await Bun.sleep(50);
+  const { task, timeline } = await detail();
+  expect(task.status).toBe("review");
+  expect(timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/1. 1 exit criteria still open, so it stays in review." });
 });
 
 /**
