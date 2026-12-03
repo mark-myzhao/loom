@@ -253,6 +253,8 @@ export interface AppState {
   lastBackupPush?: string;
   /** The run that holds the current Shuttle conversation. */
   shuttle?: string;
+  /** The task whose merge Loom exited to run; the next server start wakes the Shuttle with its commit (ADR 0044). */
+  restartedFor?: string;
 }
 
 /** A Thread's state, never stored: derived from its run and the timeline (states.md). */
