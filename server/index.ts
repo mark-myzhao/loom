@@ -631,7 +631,9 @@ async function gh(...args: string[]): Promise<string | undefined> {
 
 /**
  * Each task in review whose latest Thread report names PRs, at most once a minute: when all of them
- * are merged, by Loom or by the owner's hand, it is done; one closed unmerged asks the owner.
+ * are merged, by Loom or by the owner's hand, the merge is recorded, and the task is done unless an
+ * exit criterion is open; one closed unmerged asks the owner. A PR the timeline already records as
+ * merged is not seen again, so neither a restart nor a reopened task records the same merge twice.
  */
 async function seeMerges() {
   for (const slug of store.listProjectSlugs()) {
@@ -640,13 +642,16 @@ async function seeMerges() {
       if (t.status !== "review" || Date.now() - (prsCheckedAt.get(key) ?? 0) < 60_000) continue;
       const log = store.readTimeline(slug, t.id);
       const report = log.findLast((e) => e.type === "comment" && /^T-\d+\.\d+$/.test(e.by));
-      const prs = [...new Set(report?.body.match(PR_URL) ?? [])];
+      const recorded = log.filter((e) => e.by === "loom" && e.type === "comment" && e.body.startsWith("Merged")).flatMap((e) => e.body.match(PR_URL) ?? []);
+      const prs = [...new Set(report?.body.match(PR_URL) ?? [])].filter((pr) => !recorded.includes(pr));
       if (!prs.length) continue;
       prsCheckedAt.set(key, Date.now());
       const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state", "-q", ".state")));
       const closed = prs.filter((_, i) => states[i] === "CLOSED");
       if (states.every((s) => s === "MERGED")) {
-        store.patchTask(slug, t.id, { status: "done", comment: `Merged: ${prs.join(", ")}` }, "loom");
+        const exit = store.countChecklist(store.extractSection(t.body, "Exit criteria"));
+        const open = exit.total - exit.checked;
+        store.patchTask(slug, t.id, { status: open ? "review" : "done", comment: `Merged: ${prs.join(", ")}${open ? `. ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
         if (slug === LOOM_PROJECT) restartAfter = key;
       } else if (closed.length && !log.some((e) => e.type === "question" && e.by === "loom" && e.time > report!.time))
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${closed.join(", ")} was closed without merging. Reopen it, or say how this task should end.` });
@@ -675,7 +680,9 @@ async function mergeOnApprove(m: RunMeta) {
     store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom did not merge ${url ?? `PR #${n}`}: ${why}. Merge it yourself, or say what to change.` });
     return;
   }
-  store.patchTask(slug, id, { status: "done", comment: `Merged ${url} on ${reviewer}'s approve.` }, "loom");
+  const exit = store.countChecklist(store.extractSection(store.readTask(slug, id)?.body ?? "", "Exit criteria"));
+  const open = exit.total - exit.checked;
+  store.patchTask(slug, id, { status: open ? "review" : "done", comment: `Merged ${url} on ${reviewer}'s approve.${open ? ` ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
   restartAfter = `${slug}/${id}`;
 }
 
