@@ -280,17 +280,6 @@ test("a Thread's worktree branches from a freshly fetched origin/main", async ()
   expect(run.spec.settings).toEqual({ worktree: { baseRef: "fresh" } });
   expect(readFileSync(`${sent}.args`, "utf8")).toContain(`--settings {"worktree":{"baseRef":"fresh"}}`);
 
-  // T-043: a Thread asked to fix up an open PR starts detached on that PR's head, which a worktree may hold.
-  git(origin, "switch", "-q", "-c", "fix-me");
-  git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "the PR");
-  git(origin, "switch", "-q", "main");
-  const fix = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo, instructions: "fix up PR #7: the review's findings" }, token);
-  await until(fix.id, "done");
-  expect(fix.spec.cwd).toStartWith(join(repo, ".claude", "worktrees", "dash-t-001-"));
-  expect([fix.spec.worktree, fix.spec.settings]).toEqual([undefined, undefined]);
-  expect(git(fix.spec.cwd, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "fix-me"));
-  expect(git(fix.spec.cwd, "branch", "--show-current")).toBe("");
-
   // With the data folder inside the repository, Loom makes the worktree, so the Thread may edit its task.
   await stop();
   const inside = join(repo, "data");
@@ -310,6 +299,28 @@ test("a Thread's worktree branches from a freshly fetched origin/main", async ()
     await stop();
     await start();
   }
+});
+
+test("T-043: a Thread asked to fix up an open PR starts detached on the PR's head, fetched after the clone", async () => {
+  const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd }).stdout.toString().trim();
+  const origin = mkdtempSync(join(tmpdir(), "loom-origin-"));
+  git(origin, "init", "-q", "-b", "main");
+  git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one");
+  const repo = mkdtempSync(join(tmpdir(), "loom-clone-"));
+  git(repo, "clone", "-q", origin, ".");
+  git(origin, "switch", "-q", "-c", "fix-me");
+  git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "the PR");
+  git(origin, "switch", "-q", "main");
+
+  const p = await call("POST", "/projects", { name: "Fix up" });
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Fix the PR" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const fix = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo, instructions: "fix up PR #7: the review's findings" }, token);
+  await until(fix.id, "done");
+  expect(fix.spec.cwd).toStartWith(join(repo, ".claude", "worktrees", "dash-t-001-"));
+  expect([fix.spec.worktree, fix.spec.settings]).toEqual([undefined, undefined]);
+  expect(git(fix.spec.cwd, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "fix-me"));
+  expect(git(fix.spec.cwd, "branch", "--show-current")).toBe("");
 });
 
 test("a Thread that ends wakes the Shuttle, which may start only the follow-on the owner approved", async () => {
