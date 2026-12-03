@@ -32,8 +32,10 @@ interface Active {
   input?: import("bun").FileSink;
   pending: string[];
   stopRequested?: boolean;
-  /** Carried on once after an overloaded API. */
+  /** Carried on once after an overloaded API or a usage limit. */
   retried?: boolean;
+  /** Ends the wait for a usage limit's reset early, when the run is stopped. */
+  wake?: () => void;
 }
 interface Job {
   id: string;
@@ -269,6 +271,8 @@ async function execute(a: Active, job: Job) {
   let stderr = "";
   let resultError = false;
   let overloaded = false;
+  let resetsAt = 0;
+  let limited = false;
   let resultText: string | undefined;
   const readErr = (async () => {
     const dec = new TextDecoder();
@@ -299,10 +303,13 @@ async function execute(a: Active, job: Job) {
       if (typeof line.result === "string") meta.result = resultText = line.result;
       resultError = !!line.is_error;
       overloaded = line.api_error_status === 529;
+      limited = line.api_error === "usage_limit_reached";
       meta.resultAt = nowIso();
       // The session ends once its input closes. A note already written is still read first.
       a.input?.end();
       a.input = undefined;
+    } else if (line.type === "rate_limit_event" && line.rate_limit_info?.status === "rejected") {
+      resetsAt = line.rate_limit_info.resetsAt * 1000;
     } else if (track(meta, line, a.calls)) saveMeta(meta);
     emit(a, line);
   };
@@ -330,6 +337,25 @@ async function execute(a: Active, job: Job) {
   if (overloaded && meta.sessionId && !a.retried) {
     a.retried = true;
     const prompt = `Loom: ${nowIso()}\nThe API was overloaded; carry on from where you stopped.`;
+    emit(a, { type: "dash_user", text: prompt, time: nowIso() });
+    return execute(a, { ...job, prompt, resume: true });
+  }
+  // A usage limit waits for its reset, a minute past it, and carries on once. Without a proc the
+  // run frees its slot, and a note sent meanwhile waits in `pending` for the resume.
+  if (limited && meta.sessionId && !a.retried) {
+    a.retried = true;
+    a.proc = undefined;
+    const until = (resetsAt || Date.now() + 3_600_000) + 60_000;
+    meta.waitingUntil = new Date(until).toISOString();
+    saveMeta(meta);
+    pump();
+    await new Promise<void>((resolve) => {
+      a.wake = resolve;
+      setTimeout(resolve, Math.max(0, until - Date.now()));
+    });
+    delete meta.waitingUntil;
+    if (a.stopRequested) return finish(a, "stopped");
+    const prompt = `Loom: ${nowIso()}\nThe usage limit has reset; carry on from where you stopped.`;
     emit(a, { type: "dash_user", text: prompt, time: nowIso() });
     return execute(a, { ...job, prompt, resume: true });
   }
@@ -380,6 +406,7 @@ export function stopRun(id: string): boolean {
     queue.splice(i, 1);
     void finish(a, "stopped");
   } else a.proc?.kill("SIGTERM");
+  a.wake?.();
   return true;
 }
 

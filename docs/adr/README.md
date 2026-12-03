@@ -49,6 +49,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0043](0043-loom-exits-to-restart-only-under-launchd.md) | Loom exits to restart only under launchd | Accepted | Built |
 | [0044](0044-loom-wakes-the-shuttle-after-a-restart.md) | Loom wakes the Shuttle after it restarts on merged code | Accepted | Built |
 | [0045](0045-a-fixed-bug-comes-with-its-property-test.md) | A fixed bug comes with its property test | Accepted | Built |
+| [0046](0046-a-thread-hands-other-tasks-changes-through-its-report.md) | A Thread hands a change to another task through its report | Accepted | Built |
 
 ## Adding one
 
