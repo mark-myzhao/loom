@@ -277,11 +277,20 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
   // up after a few seconds, and a Thread built on a stale main overlaps work already merged.
   if (useWorktree) Bun.spawnSync(["git", "fetch", "origin"], { cwd: repoPath, timeout: 30_000, stdout: "ignore", stderr: "ignore" });
   const worktree = useWorktree ? `dash-${taskId.toLowerCase()}-${store.randomId(4)}` : undefined;
+  // A Thread asked to fix up or rebase an open PR starts on that PR's head, detached, because the Thread
+  // that built it may still hold its branch in a worktree; the brief has it push with HEAD:<branch>.
+  const fixPr = useWorktree ? /^(?:fix up|rebase) PR #(\d+)\b/i.exec(instructions?.trim() ?? "")?.[1] : undefined;
+  const view = fixPr ? Bun.spawnSync(["gh", "pr", "view", fixPr, "--json", "state,headRefName"], { cwd: repoPath, timeout: 30_000 }) : undefined;
+  const head = view?.exitCode === 0 ? JSON.parse(view.stdout.toString()) : {};
+  const prBranch: string | undefined = head.state === "OPEN" ? head.headRefName : undefined;
   // Claude Code's own worktree refuses every edit in the main checkout, and so its task's files when the
-  // data folder lies in the repository, as Loom's does: Loom makes that worktree itself, alike.
-  const ownWorktree = worktree && DATA.startsWith(repoPath + sep) ? join(repoPath, ".claude", "worktrees", worktree) : undefined;
-  if (ownWorktree && Bun.spawnSync(["git", "worktree", "add", "-q", "-b", `worktree-${worktree}`, ownWorktree, "origin/HEAD"], { cwd: repoPath }).exitCode)
-    bad(`could not make the worktree ${ownWorktree}`);
+  // data folder lies in the repository, as Loom's does: Loom makes that worktree itself, alike, and any
+  // worktree on a PR's head, which Claude Code's own cannot start from.
+  const ownWorktree = worktree && (prBranch || DATA.startsWith(repoPath + sep)) ? join(repoPath, ".claude", "worktrees", worktree) : undefined;
+  if (ownWorktree) {
+    const from = prBranch ? ["--detach", ownWorktree, `origin/${prBranch}`] : ["-b", `worktree-${worktree}`, ownWorktree, "origin/HEAD"];
+    if (Bun.spawnSync(["git", "worktree", "add", "-q", ...from], { cwd: repoPath }).exitCode) bad(`could not make the worktree ${ownWorktree}`);
+  }
   const settings = { ...perms.settings, ...(worktree && !ownWorktree ? { worktree: { baseRef: "fresh" } } : {}) };
 
   const spec: RunSpec = {
@@ -295,7 +304,7 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
     ...(worktree && !ownWorktree ? { worktree } : {}),
   };
   const prompt = taskPrompt({
-    project: p, task, instructions, worktree: useWorktree,
+    project: p, task, instructions, worktree: useWorktree, prBranch,
     ancestors: store.ancestorsOf(tasks, taskId),
     siblings: task.parent ? tasks.filter((t) => t.parent === task.parent && t.id !== taskId) : [],
   });

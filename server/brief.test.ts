@@ -61,6 +61,20 @@ test("a Thread started to review PR #n gets the review brief: the code-review sk
   expect(build).not.toContain("| review | approve");
 });
 
+test("T-043: a fix-up Thread pushes to its PR's branch, and a Loom Thread keeps one ask's protected paths in one PR", () => {
+  const p = store.createProject("Fixup demo");
+  store.createTask(p.slug, { title: "Fix the panel", status: "review" });
+  const task = store.readTask(p.slug, "T-001")!;
+  const fix = taskPrompt({ project: p, task, instructions: "rebase PR #35", worktree: true, prBranch: "worktree-dash-t-001-ab12", ancestors: [], siblings: [] });
+  expect(fix).toContain("a fresh git worktree detached at origin/worktree-dash-t-001-ab12");
+  expect(fix).toContain("git push --force-with-lease origin HEAD:worktree-dash-t-001-ab12 after a rebase");
+  expect(fix).not.toContain("on its own branch");
+  expect(fix).not.toContain("protected path");
+  const loom = { ...p, slug: "loom" };
+  expect(taskPrompt({ project: loom, task, worktree: true, ancestors: [], siblings: [] })).toContain("put everything one ask needs there in one pull request");
+  expect(taskPrompt({ project: loom, task, instructions: "review PR #35", worktree: true, ancestors: [], siblings: [] })).not.toContain("protected path");
+});
+
 test("a document past about 8,000 tokens is marked Over length in GRAPH.md and the brief", () => {
   const p = store.createProject("Size demo");
   store.createTask(p.slug, { title: "Write" });
