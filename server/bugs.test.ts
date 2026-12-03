@@ -2,13 +2,20 @@
 // generated inputs (docs/design/develop/pipeline.md#build-thread). A test.failing is a bug still open:
 // it names its task, and turns red once the bug is fixed, to be made a plain test.
 
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./permissions";
 import * as store from "./store";
-import type { TimelineEvent } from "./types";
+import type { Snapshot, TimelineEvent } from "./types";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Ctx, type AppCtx } from "../web/lib";
+
+// DOMPurify needs a browser window; Settings renders no markdown, so a stub lets it render here.
+mock.module("dompurify", () => ({ default: { addHook() {}, sanitize: (s: string) => s } }));
+const { Settings } = await import("../web/views/RunDrawer");
 
 // A seeded generator, so a failing case is the same on every run.
 let seed = 41;
@@ -158,5 +165,20 @@ test.failing("T-038 (open): saving Settings writes only what the owner set, so a
     expect(saved.reader?.allowedTools ?? []).not.toContain("WebSearch");
   } finally {
     rmSync(join(store.DATA, "config.json"), { force: true });
+  }
+});
+
+test("T-044: Settings offers every Claude automation as the charter's retro, and shows the one saved", () => {
+  for (let i = 0; i < 30; i++) {
+    const automations = Array.from({ length: 1 + rand(5) }, (_, n) =>
+      ({ id: `a${n}`, name: `Automation ${n}`, kind: pick(["claude", "command"] as const), run: "x", time: "", enabled: true }));
+    const claude = automations.filter((a) => a.kind === "claude").map((a) => a.id);
+    const retro = pick([undefined, ...claude]);
+    const config = { ...store.DEFAULT_CONFIG, charter: { project: "loom", dailyUsd: 25, threads: 2, retro } };
+    const snap = { config, automations, dataDir: "" } as unknown as Snapshot;
+    const html = renderToStaticMarkup(createElement(Ctx.Provider, { value: { snap } as AppCtx }, createElement(Settings, { onClose: () => {} })));
+    const options = [...html.matchAll(/<option[^>]*>/g)].map(([tag]) => ({ value: tag.match(/value="([^"]*)"/)![1], selected: tag.includes("selected") }));
+    expect(options.map((o) => o.value)).toEqual(["", ...claude]);
+    expect(options.find((o) => o.selected)?.value).toBe(retro ?? "");
   }
 });
