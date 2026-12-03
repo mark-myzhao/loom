@@ -164,6 +164,17 @@ test("T-034: a Loom Thread runs git reads in either folder with -C, but no git w
   }
 });
 
+// Every allowed command runs worktree code a Thread can edit (scripts/e2e.ts, server/, package.json),
+// so an excluded one would run the edit outside the sandbox.
+test("T-047: no command a Loom Thread may run leaves the sandbox", () => {
+  for (const name of ["loom-data", "data"]) {
+    const { settings } = loomThreadPermissions(app, join(name === "data" ? app : scratch, name));
+    expect([settings.sandbox.enabled, settings.sandbox.allowUnsandboxedCommands]).toEqual([true, false]);
+    expect("excludedCommands" in settings.sandbox).toBe(false);
+  }
+  for (const cmd of ["bun run e2e", "bun run e2e create-task --budget 1", "bun test"]) expect(allows(loomRules, cmd)).toBe(true);
+});
+
 test("T-032, T-034: a Loom Thread can finish or abort every rebase and merge it can start", () => {
   for (const cmd of ["git rebase origin/main", "git rebase --continue", "git rebase --skip", "git rebase --abort", "git merge origin/main", "git merge --abort"])
     expect(allows(loomRules, cmd)).toBe(true);
