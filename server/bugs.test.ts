@@ -1,0 +1,162 @@
+// Each test is a bug found in Loom's development, written as the property it broke and checked over
+// generated inputs (docs/design/develop/pipeline.md#build-thread). A test.failing is a bug still open:
+// it names its task, and turns red once the bug is fixed, to be made a plain test.
+
+import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./permissions";
+import * as store from "./store";
+import type { TimelineEvent } from "./types";
+
+// A seeded generator, so a failing case is the same on every run.
+let seed = 41;
+const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+const pick = <T>(xs: readonly T[]) => xs[rand(xs.length)]!;
+const some = <T>(xs: readonly T[]) => xs.filter(() => rand(2) === 1);
+
+/** Claude Code's Bash(<prefix>:*) allows every command that starts with the prefix. */
+const allows = (rules: string[], cmd: string) => rules.some((r) => r.startsWith("Bash(") && r.endsWith(":*)") && cmd.startsWith(r.slice(5, -3)));
+
+const scratch = mkdtempSync(join(tmpdir(), "loom-bugs-"));
+const app = join(scratch, "loom");
+const loomRules = loomThreadPermissions(app, join(scratch, "loom-data")).allowedTools;
+
+test("T-014, T-030, T-034: every read tool reaches reader runs and Threads, whatever tool lists the owner saved", () => {
+  const d = store.DEFAULT_CONFIG;
+  for (const t of ["WebSearch", "WebFetch", "mcp__claude_ai_Claude_Docs__read"]) {
+    expect(d.reader.allowedTools).toContain(t);
+    expect(d.agent.allowedTools).toContain(t);
+  }
+  try {
+    for (let i = 0; i < 30; i++) {
+      const saved = (list: string[]) => [...some(list), ...some(["Bash(make:*)", "mcp__slack__read", "Edit"])];
+      const [reader, agent] = [saved(d.reader.allowedTools), saved(d.agent.allowedTools)];
+      store.saveConfig({ reader: { ...d.reader, allowedTools: reader }, agent: { ...d.agent, allowedTools: agent } });
+      const got = store.loadConfig();
+      expect(got.reader.allowedTools).toEqual(expect.arrayContaining([...d.reader.allowedTools, ...reader]));
+      expect(got.agent.allowedTools).toEqual(expect.arrayContaining([...d.agent.allowedTools, ...agent]));
+    }
+  } finally {
+    rmSync(join(store.DATA, "config.json"), { force: true });
+  }
+});
+
+test("T-014: settings Loom no longer uses drop out of config.json and state.json at the next save", () => {
+  const file = (name: string) => JSON.parse(readFileSync(join(store.DATA, name), "utf8"));
+  try {
+    writeFileSync(join(store.DATA, "config.json"), JSON.stringify({ schedule: "daily", connectors: [], connectorGateway: "x" }));
+    writeFileSync(join(store.DATA, "state.json"), JSON.stringify({ lastDailySync: "2026-11-21", connectors: [] }));
+    store.saveConfig({});
+    store.saveState({});
+    for (const k of ["schedule", "connectors", "connectorGateway"]) expect(file("config.json")).not.toHaveProperty(k);
+    expect(Object.keys(file("state.json"))).toEqual([]);
+  } finally {
+    rmSync(join(store.DATA, "config.json"), { force: true });
+    rmSync(join(store.DATA, "state.json"), { force: true });
+  }
+});
+
+const green = async (...args: string[]) => (args[1] === "view" ? JSON.stringify({ mergeable: "MERGEABLE", files: [] }) : "");
+const url = "https://github.com/o/r/pull/7";
+const at = (ms: number) => new Date(Date.parse("2026-11-28T22:54:00.000Z") + ms).toISOString();
+const ev = (time: string, by: string, type: string, detail = "", body = ""): TimelineEvent => ({ time, by, type, detail, body }) as TimelineEvent;
+
+test("T-032: the merge rule counts only an approve the review run wrote strictly after it started", async () => {
+  for (let i = 0; i < 50; i++) {
+    const offset = rand(11) - 5;
+    const by = pick(["T-1.2", "T-1.3"]);
+    const log = [ev(at(-60_000), "T-1.1", "comment", "", `Opened ${url}.`), ev(at(offset), by, "review", "approve")];
+    const why = await mergeRefusal(log, "T-1.2", at(0), url, green);
+    expect(why).toBe(offset > 0 && by === "T-1.2" ? undefined : "the review run wrote no approve");
+  }
+});
+
+test("T-032: a check that fails or answers nonsense never lets a PR merge", async () => {
+  const log = [ev(at(-60_000), "T-1.1", "comment", "", `Opened ${url}.`), ev(at(1), "T-1.2", "review", "approve")];
+  // gh answers undefined when it exits non-zero; `pr checks` has only its exit code to say.
+  const failures = { checks: [undefined, "throw"], view: [undefined, "", "not json", "{}", '{"mergeable":"UNKNOWN"}', "throw"] };
+  for (let i = 0; i < 40; i++) {
+    const broken = pick(["checks", "view"] as const);
+    const answer = pick(failures[broken]);
+    const gh = async (...args: string[]) => {
+      if (args[1] !== broken) return green(...args);
+      if (answer === "throw") throw new Error("spawn gh ENOENT");
+      return answer;
+    };
+    // The server turns a check that throws into a refusal; either way the PR does not merge.
+    expect(await mergeRefusal(log, "T-1.2", at(0), url, gh).catch(() => "threw")).toBeString();
+  }
+});
+
+test("T-019, T-031, ADR 0040: a Loom Thread writes inside the app root and the data folder, and nowhere else", () => {
+  for (const name of ["loom-data", "data", "loomx", "other/data"]) {
+    const data = join(name === "data" ? app : scratch, name);
+    const { allowedTools, settings } = loomThreadPermissions(app, data);
+    const roots = settings.sandbox.filesystem.allowWrite;
+    expect(allowedTools.filter((r) => /^(Edit|Write)\(/.test(r))).toEqual(roots.map((r) => `Edit(/${r}/**)`));
+    const writable = (p: string) => roots.some((r) => p.startsWith(`${r}/`));
+    for (let i = 0; i < 20; i++) {
+      const p = join(pick([app, data, scratch, `${app}x`, `${data}x`, "/etc", tmpdir()]), pick(["a.md", "x/b.ts", "tasks/T-001.log.md"]));
+      expect(writable(p)).toBe(p.startsWith(`${app}/`) || p.startsWith(`${data}/`));
+    }
+    for (const v of Object.values(settings.env).filter((v) => v.startsWith("/"))) expect(v.startsWith(`${app}/`)).toBe(true);
+  }
+});
+
+test("T-031, T-034: a Loom Thread's sandbox lets gh reach GitHub and fetch a CI log", () => {
+  const { sandbox } = loomThreadPermissions(app, join(scratch, "loom-data")).settings;
+  expect(sandbox.enableWeakerNetworkIsolation).toBe(true);
+  expect(sandbox.network.allowedDomains).toEqual(expect.arrayContaining(["github.com", "api.github.com", "*.githubusercontent.com"]));
+  for (const cmd of ["gh run view 1 --log", "gh run list", "gh help", "gh pr view 3"]) expect(allows(loomRules, cmd)).toBe(true);
+});
+
+test("T-033, T-034: the Shuttle reads GitHub and cannot write to it", () => {
+  const rules = SHUTTLE_PERMISSIONS.allowedTools;
+  for (let i = 0; i < 30; i++) {
+    const [read, write] = [pick(["pr view", "pr list", "pr checks", "pr diff", "run view", "run list", "repo view"]), pick(["pr merge", "pr create", "pr comment", "pr close", "api", "repo delete", "workflow run", "release create"])];
+    const arg = pick(["", " 35", ` ${url}`, " --json state"]);
+    expect([allows(rules, `gh ${read}${arg}`), allows(rules, `gh ${write}${arg}`)]).toEqual([true, false]);
+  }
+});
+
+test("T-034: a Loom Thread runs git reads in either folder with -C, but no git write there or elsewhere", () => {
+  const data = join(scratch, "loom-data");
+  for (let i = 0; i < 40; i++) {
+    const dir = pick([app, data]);
+    const read = pick(["status", "log --oneline", "diff", "show HEAD", "rev-parse HEAD", "ls-files"]);
+    const write = pick(["commit -m x", "push origin x", "add .", "reset --hard", "checkout main", "stash pop"]);
+    expect(allows(loomRules, `git -C ${dir} ${read}`)).toBe(true);
+    expect(allows(loomRules, `git -C ${dir} ${write}`)).toBe(false);
+    expect(allows(loomRules, `git -C ${pick(["/tmp", `${dir}/..`, scratch])} ${read}`)).toBe(false);
+  }
+});
+
+test("T-032, T-034: a Loom Thread can finish or abort every rebase and merge it can start", () => {
+  for (const cmd of ["git rebase origin/main", "git rebase --continue", "git rebase --skip", "git rebase --abort", "git merge origin/main", "git merge --abort"])
+    expect(allows(loomRules, cmd)).toBe(true);
+});
+
+test.failing("T-037 (open): a Loom Thread's force push is refused in every argument order, and --force-with-lease is allowed", () => {
+  expect(allows(loomRules, "git push --force-with-lease origin t-1")).toBe(true);
+  for (let i = 0; i < 30; i++) {
+    const words = [pick(["--force", "-f"]), "origin", "t-1", ...some(["-u"])].sort(() => rand(3) - 1);
+    expect(allows(loomRules, `git push ${words.join(" ")}`)).toBe(false);
+    expect(allows(loomRules, `git push ${pick(["", "-u "])}origin +t-1`)).toBe(false);
+  }
+});
+
+test.failing("T-038 (open): no command on a Loom Thread's safe list starts another program", () => {
+  for (const cmd of ["git grep -Osh x", "git grep --open-files-in-pager=sh x", `git -C ${app} grep -Osh x`]) expect(allows(loomRules, cmd)).toBe(false);
+});
+
+test.failing("T-038 (open): saving Settings writes only what the owner set, so a tool Loom later drops from its defaults is gone", () => {
+  try {
+    store.saveConfig({ ownerName: "Ada" });
+    const saved = JSON.parse(readFileSync(join(store.DATA, "config.json"), "utf8"));
+    expect(saved.reader?.allowedTools ?? []).not.toContain("WebSearch");
+  } finally {
+    rmSync(join(store.DATA, "config.json"), { force: true });
+  }
+});
