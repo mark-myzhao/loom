@@ -207,7 +207,7 @@ button.cal-day.selected, button.cal-day.selected:hover:not(:disabled) { backgrou
   font: 500 11px/1.5 var(--mono); border: 1px solid currentColor; border-radius: 999px;
   padding: 0 8px; white-space: nowrap; color: var(--ink-3);
 }
-.pill.run-queued, .pill.run-running { color: var(--accent); }
+.pill.run-queued, .pill.run-running, .pill.run-waiting { color: var(--accent); }
 button.pill { background: none; box-shadow: none; cursor: pointer; }
 button.pill:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .pill .dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; background: currentColor; }

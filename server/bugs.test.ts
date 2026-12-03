@@ -3,10 +3,11 @@
 // it names its task, and turns red once the bug is fixed, to be made a plain test.
 
 import { expect, mock, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./permissions";
+import { initRuns } from "./runs";
 import * as store from "./store";
 import type { Snapshot, TimelineEvent } from "./types";
 import { createElement } from "react";
@@ -94,6 +95,29 @@ test("T-032: a check that fails or answers nonsense never lets a PR merge", asyn
     };
     // The server turns a check that throws into a refusal; either way the PR does not merge.
     expect(await mergeRefusal(log, "T-1.2", at(0), url, gh).catch(() => "threw")).toBeString();
+  }
+});
+
+test("T-045: a Thread that rewrites its timeline keeps its number, so the review after it gets its own and may merge", async () => {
+  mkdirSync(store.runsDir(), { recursive: true });
+  const tasks = Array.from({ length: 30 }, (_, i) => {
+    const runs = Array.from({ length: 2 + rand(3) }, (_, k) => ({
+      id: `2026120305${String(i).padStart(2, "0")}${String(k).padStart(2, "0")}-t045`, createdAt: at(i * 600_000 + k * 60_000),
+    }));
+    for (const r of runs) writeFileSync(join(store.runsDir(), `${r.id}.json`), JSON.stringify({ ...r, kind: "task", project: "t045", taskId: `T-${i}`, status: "done" }));
+    return runs;
+  });
+  initRuns(() => {}, { started() {}, finished() {} });
+  for (const [i, runs] of tasks.entries()) {
+    const id = `T-${i}`;
+    const [builder, review] = [`${id}.${runs.length - 1}`, runs.at(-1)!];
+    // The build Thread wrote its timeline over, keeping only some of the start events before it.
+    const starts = some(runs.slice(0, -1)).map((r) => ev(r.createdAt, "shuttle", "run", `started in loom · run ${r.id}`));
+    const log = [...starts, ev(at(i * 600_000), builder, "comment", "", `Opened ${url}.`),
+      ev(review.createdAt, "shuttle", "run", `started in loom · run ${review.id}`), ev(at(i * 600_000 + 599_000), `${id}.${runs.length}`, "review", "approve")];
+    const threads = store.threadsOf("t045", id, log);
+    expect(threads.map((t) => [t.address, t.run?.id])).toEqual(runs.map((r, k) => [`${id}.${k + 1}`, r.id]));
+    expect(await mergeRefusal(log, threads.at(-1)!.address, review.createdAt, url, green)).toBeUndefined();
   }
 });
 

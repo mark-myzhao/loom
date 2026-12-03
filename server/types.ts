@@ -180,6 +180,8 @@ export interface RunMeta {
   /** When the session last returned a result: a note recorded after it never reached the session. */
   resultAt?: string;
   error?: string;
+  /** A running session stopped by the usage limit waits until then, and carries on once. */
+  waitingUntil?: string;
   usage?: RunUsage[];
   /** The largest prompt the main session sent, in tokens: how full its context got. */
   peakContext?: number;

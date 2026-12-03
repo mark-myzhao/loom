@@ -10,7 +10,7 @@ const port = 4500 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}/api`;
 // Answers each input message with a result, as Claude Code does with stream-json input, and logs
 // what it was sent. "SLOW" in a message holds the answer for a second; "MARK" sets the task to review;
-// "OVERLOAD" answers with the API's 529; "LIMIT" with the usage limit.
+// "OVERLOAD" answers with the API's 529; "LIMIT" with the usage limit, which reset a minute ago.
 const fakeClaude = join(data, "fake-claude.sh");
 const sent = join(data, "fake-claude.log");
 const taskFile = join(data, "projects", "notes-demo", "tasks", "T-001.md");
@@ -22,7 +22,9 @@ while read -r line; do
   case "$line" in *SLOW*) sleep 1;; esac
   case "$line" in *MARK*) sed -i.bak 's/^status: .*/status: review/' "${taskFile}";; esac
   case "$line" in *OVERLOAD*) echo '{"type":"result","result":"API Error: 529 Overloaded.","is_error":true,"api_error_status":529}'; continue;; esac
-  case "$line" in *LIMIT*) echo '{"type":"result","result":"You have hit your 5-hour limit · resets 12:10am","is_error":true}'; continue;; esac
+  case "$line" in *LIMIT*)
+    echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":'$(( $(date +%s) - 60 ))'}}'
+    echo '{"type":"result","result":"You have hit your 5-hour limit","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached"}'; continue;; esac
   echo '{"type":"result","result":"Noted.","is_error":false}'
 done
 `);
@@ -637,10 +639,10 @@ test("a session the API overloads carries on once, in the same run", async () =>
   expect(readFileSync(sent, "utf8")).toContain("The API was overloaded; carry on from where you stopped.");
 });
 
-test.failing("T-019 (open): a run that hits the usage limit waits for the reset instead of failing for the owner", async () => {
-  const run = await call("POST", "/shuttle", { text: "LIMIT now" });
-  for (let i = 0; i < 100 && ["queued", "running"].includes((await call("GET", `/runs/${run.id}`)).status); i++) await Bun.sleep(50);
-  expect((await call("GET", `/runs/${run.id}`)).status).not.toBe("failed");
+test("T-019: a session the usage limit stops carries on once after the reset, in the same run", async () => {
+  const id = await say("LIMIT now");
+  expect((await call("GET", `/runs/${id}`)).waitingUntil).toBeUndefined();
+  expect(readFileSync(sent, "utf8")).toContain("The usage limit has reset; carry on from where you stopped.");
 });
 
 test("a run stopped before its result line is priced from its model calls' usage", async () => {
