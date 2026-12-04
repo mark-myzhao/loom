@@ -245,7 +245,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   expect(spec.allowedTools.filter((r: string) => /^(Write|Edit)/.test(r))).toEqual([`Edit(/${app}/**)`, `Edit(/${data}/**)`]);
   for (const rule of ["Read", "WebFetch", "mcp__claude_ai_Claude_Docs__read", "Skill", "Agent", "Bash(git push origin:*)", "Bash(gh pr create:*)",
     "Bash(gh run view:*)", "Bash(git rev-parse:*)", "Bash(git rebase --continue:*)", "Bash(git rebase --skip:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)",
-    "Bash(gh help:*)", `Bash(git -C ${app} rev-parse:*)`, `Bash(git -C ${data} log:*)`]) expect(spec.allowedTools).toContain(rule);
+    "Bash(gh help:*)", "Bash(git push -q -u origin:*)", "Bash(git merge --no-edit origin/main:*)", "Bash(printenv:*)", `Bash(git -C ${app} rev-parse:*)`, `Bash(git -C ${data} log:*)`]) expect(spec.allowedTools).toContain(rule);
   // A rule Bash(<prefix>:*) allows every command that starts with <prefix>.
   for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash pop", "git push --force", "git remote add",
     `git -C ${app} commit`, `git -C ${app} push`, `git -C ${data} add`, "git -C /tmp log"])
@@ -260,6 +260,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
     env: { TMPDIR: join(app, ".tmp"), BUN_INSTALL_CACHE_DIR: join(app, ".tmp", "bun"), XDG_CACHE_HOME: join(app, ".tmp", "cache"), GH_NO_UPDATE_NOTIFIER: "1", GIT_EDITOR: "true" },
   });
   expect(existsSync(join(app, ".tmp"))).toBe(true);
+  expect(spec.addDirs).toEqual(expect.arrayContaining([app, data]));
 
   // Any other project's Thread keeps config.agent's permissions.
   const other = await call("POST", `/projects/notes-demo/tasks/T-001/delegate`, {}, token);

@@ -73,11 +73,13 @@ const GIT_READ = ["git status", "git diff", "git log", "git show", "git rev-pars
 /** The safe Bash list: given the sandbox, none of these writes outside the two folders or runs an arbitrary program. */
 const SAFE_BASH = [
   "ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "pwd", "date -u", "sort", "uniq", "mkdir -p",
-  "echo", "which", "file", "du", "cut", "tr", "comm", "cmp", "nl", "basename", "dirname", "realpath", "shasum", "uname",
+  "echo", "which", "file", "du", "cut", "tr", "comm", "cmp", "nl", "basename", "dirname", "realpath", "shasum", "uname", "printenv",
   ...GIT_READ,
   "git add", "git commit", "git switch", "git branch", "git restore", "git mv", "git rm", "git merge --ff-only",
-  "git merge origin/main", "git rebase origin/main", "git rebase --continue", "git rebase --skip", "git rebase --abort",
-  "git merge --abort", "git fetch origin", "git push origin", "git push -u origin", "git push --force-with-lease origin",
+  "git merge origin/main", "git merge --no-edit origin/main", "git rebase origin/main", "git rebase --continue",
+  "git rebase --skip", "git rebase --abort", "git merge --abort", "git fetch origin",
+  // A prefix rule matches flags only in the order listed, so the forms agents write are each listed.
+  "git push origin", "git push -u origin", "git push -q origin", "git push -q -u origin", "git push --force-with-lease origin",
   ...GH_READ, "gh pr create", "gh pr comment", "gh pr edit", "gh pr ready",
   "bun test", "bun run typecheck", "bun run e2e", "bun run usage", "bun run telemetry",
 ];
