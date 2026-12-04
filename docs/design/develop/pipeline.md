@@ -22,7 +22,7 @@ The Shuttle starts it with the purpose `review PR #n`. It gets a review brief an
 
 ## The merge rule
 
-Code in the server, run when a review Thread ends. It merges with `gh pr merge --squash --delete-branch` only if all of these hold:
+Code in the server, run when a review Thread ends. It merges with `gh pr merge --squash --delete-branch --match-head-commit <sha>`, the PR's head as the review ended, only if all of these hold (a commit pushed while the rule waits for CI makes the merge fail, so it never merges unreviewed):
 
 1. The `approve` event was written during that review run (the run's diff of what it wrote), and the review run is not the run that built the PR.
 2. `gh pr checks` is green: CI runs `bun test` and `bun run typecheck` on GitHub's machines (`.github/workflows/ci.yml`). CI still running, no checks reported yet, or gh unable to read them is waited out, read again every minute for up to 30 minutes; only a check that failed or was cancelled refuses at once ([ADR 0049](../../adr/0049-the-merge-rule-waits-for-pending-ci.md)).

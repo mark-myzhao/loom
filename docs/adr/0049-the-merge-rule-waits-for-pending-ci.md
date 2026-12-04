@@ -11,8 +11,8 @@ The merge rule (ADR 0038) read `gh pr checks` once when a review Thread ended, a
 
 ## Decision
 
-The rule reads `gh pr checks --json bucket`, which exits 0 whatever the checks say. A `fail` or `cancel` bucket refuses at once. A `pending` bucket, an empty answer (no checks reported yet) or no answer at all is read again a minute later, up to 30 times; still not green after that, the PR is refused with the reason. The server does not restart on a new main while a merge rule runs, so an approved PR waiting for CI is not dropped.
+The rule reads `gh pr checks --json bucket`, which exits 0 whatever the checks say. A `fail` or `cancel` bucket refuses at once. A `pending` bucket, an empty answer (no checks reported yet) or no answer at all is read again a minute later, up to 30 times; still not green after that, the PR is refused with the reason. The server does not restart on a new main while a merge rule runs, so an approved PR waiting for CI is not dropped. The head is read as the review ends and the merge is pinned to it with `--match-head-commit`, so a commit pushed during the wait makes the merge fail and the PR is refused instead of merged unreviewed.
 
 ## Consequences
 
-Amends ADR 0038: an approved PR with green CI merges without the owner even when the review ended first. A PR with no CI at all now waits 30 minutes before it is refused, where it was refused at once. A restart on merged code can wait up to 30 minutes behind a PR whose CI is slow. The merge runs at the PR's head when CI ends, as before, not pinned to the head the review read.
+Amends ADR 0038: an approved PR with green CI merges without the owner even when the review ended first. A PR with no CI at all now waits 30 minutes before it is refused, where it was refused at once. A restart on merged code can wait up to 30 minutes behind a PR whose CI is slow. A push after the review ended, even one that only rebases, now costs the owner a "merge #n" at the new head.
