@@ -502,20 +502,14 @@ let dailyTurn = false;
 /** The task whose merge this server started on: the Shuttle's next woken turn names the commit (ADR 0044). */
 let restartedFor: string | undefined;
 
-/** The Shuttle's last turn is queued or running, so a new message must wait for it. */
-function shuttleBusy() {
-  const last = getRun(store.loadState().shuttle ?? "");
-  return !!last && (last.status === "queued" || last.status === "running");
-}
-
 /**
  * A Thread that ends, fails or asks gives the Shuttle a turn of its own, so its report reaches the
  * owner without them writing first, and so do the charter's retro and a restart on merged code. One
  * that ends mid-turn waits for the turn to finish (ADR 0032).
  */
 function wakeShuttle() {
-  if (shuttleBusy()) return;
   const last = getRun(store.loadState().shuttle ?? "");
+  if (last && (last.status === "queued" || last.status === "running")) return;
   if (!dailyTurn && !restartedFor && !listRuns().some((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""))) return;
   talkToShuttle("", false, {}, true);
 }
@@ -1032,7 +1026,9 @@ async function api(req: Request, url: URL): Promise<Response> {
     // Only listed values pass, since they become CLI arguments.
     const override = { model: MODELS.find((m) => m.value === b.model)?.value, effort: EFFORTS.find((e) => e === b.effort) };
     // A busy Shuttle refuses the message before Loom merges on it; lines add up until a turn hears them.
-    if (isOwner(req) && !shuttleBusy()) mergedOnWord.push(...(await mergeOnOwnersWord(b.text)));
+    const last = getRun(store.loadState().shuttle ?? "");
+    const busy = last && (last.status === "queued" || last.status === "running");
+    if (isOwner(req) && !busy) mergedOnWord.push(...(await mergeOnOwnersWord(b.text)));
     return json(talkToShuttle(b.text, b.fresh, override));
   }
 
