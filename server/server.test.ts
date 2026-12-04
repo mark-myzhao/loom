@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const data = mkdtempSync(join(tmpdir(), "loom-test-"));
+// Every agent run that can write files is denied config.json, which holds the charter (T-058).
+const configDenied = (dir = data) => ({ permissions: { deny: [`Edit(/${join(dir, "config.json")})`] } });
 const port = 4500 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}/api`;
 // Answers each input message with a result, as Claude Code does with stream-json input, and logs
@@ -256,6 +258,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
     `git -C ${app} commit`, `git -C ${app} push`, `git -C ${data} add`, "git -C /tmp log"])
     expect(spec.allowedTools.some((r: string) => r.startsWith("Bash(") && left.startsWith(r.slice(5, -3)))).toBe(false);
   expect(spec.settings).toEqual({
+    permissions: { deny: [`Edit(/${join(data, "config.json")})`] },
     sandbox: {
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
       enableWeakerNetworkIsolation: true,
@@ -267,9 +270,9 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   expect(existsSync(join(app, ".tmp"))).toBe(true);
   expect(spec.addDirs).toEqual(expect.arrayContaining([app, data]));
 
-  // Any other project's Thread keeps config.agent's permissions.
+  // Any other project's Thread keeps config.agent's permissions, but not config.json.
   const other = await call("POST", `/projects/notes-demo/tasks/T-001/delegate`, {}, token);
-  expect([other.spec.permissionMode, other.spec.settings]).toEqual(["auto", undefined]);
+  expect([other.spec.permissionMode, other.spec.settings]).toEqual(["auto", configDenied()]);
   await until(other.id, "done");
 });
 
@@ -289,8 +292,8 @@ test("a Thread's worktree branches from a freshly fetched origin/main", async ()
   const run = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo }, token);
   await until(run.id, "done");
   expect(git(repo, "rev-parse", "origin/main")).toBe(git(origin, "rev-parse", "main"));
-  expect(run.spec.settings).toEqual({ worktree: { baseRef: "fresh" } });
-  expect(readFileSync(`${sent}.args`, "utf8")).toContain(`--settings {"worktree":{"baseRef":"fresh"}}`);
+  expect(run.spec.settings).toEqual({ ...configDenied(), worktree: { baseRef: "fresh" } });
+  expect(readFileSync(`${sent}.args`, "utf8")).toContain(`--settings ${JSON.stringify(run.spec.settings)}`);
 
   // With the data folder inside the repository, Loom makes the worktree, so the Thread may edit its task.
   await stop();
@@ -305,7 +308,7 @@ test("a Thread's worktree branches from a freshly fetched origin/main", async ()
     const own = await call("POST", `/projects/${q.slug}/tasks/${u.id}/delegate`, { repoPath: repo, worktree: true }, owner.token);
     await until(own.id, "done");
     expect(own.spec.cwd).toStartWith(join(repo, ".claude", "worktrees", "dash-t-001-"));
-    expect([own.spec.worktree, own.spec.settings]).toEqual([undefined, undefined]);
+    expect([own.spec.worktree, own.spec.settings]).toEqual([undefined, configDenied(inside)]);
     expect(git(own.spec.cwd, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "main"));
   } finally {
     await stop();
@@ -330,7 +333,7 @@ test("T-043: a Thread asked to fix up an open PR starts detached on the PR's hea
   const fix = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo, instructions: "fix up PR #7: the review's findings" }, token);
   await until(fix.id, "done");
   expect(fix.spec.cwd).toStartWith(join(repo, ".claude", "worktrees", "dash-t-001-"));
-  expect([fix.spec.worktree, fix.spec.settings]).toEqual([undefined, undefined]);
+  expect([fix.spec.worktree, fix.spec.settings]).toEqual([undefined, configDenied()]);
   expect(git(fix.spec.cwd, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "fix-me"));
   expect(git(fix.spec.cwd, "branch", "--show-current")).toBe("");
 });
@@ -389,9 +392,15 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
 
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 0, threads: 1 } }, token);
   expect(await start(p.slug, b.id)).toContain("over the charter's budget: $0.00 of $0 spent today");
+  // T-058: Settings shows today's charter spend, and only the owner's request changes the charter.
+  await until(started.split("run ")[1]!, "done");
+  const run = await call("GET", `/runs/${started.split("run ")[1]}`);
+  expect((await call("GET", "/state")).charterSpent).toBe(run.costUsd);
+  expect((await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 8 } })).error).toBeDefined();
+  expect((await call("GET", "/state")).config.charter).toEqual({ project: p.slug, dailyUsd: 0, threads: 1 });
+  expect((await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: -1, threads: 1 } }, token)).error).toBeDefined();
   await call("PUT", "/config", { charter: null }, token);
   await until(shuttle.id, "done");
-  await until(started.split("run ")[1]!, "done");
 }, 30_000);
 
 test("the charter's retro may run bun run usage and telemetry, and its end starts the Shuttle's daily turn", async () => {
@@ -402,8 +411,12 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
 
   // Another automation stays a reader run, with no Bash and no wake.
   const plain = await call("POST", `/automations/${other.id}/run`, {}, token);
-  expect([plain.spec.permissionMode, plain.spec.disallowedTools]).toEqual(["acceptEdits", ["Bash"]]);
+  expect([plain.spec.permissionMode, plain.spec.disallowedTools, plain.spec.settings]).toEqual(["acceptEdits", ["Bash"], configDenied()]);
   await until(plain.id, "done");
+  // An ingest is a reader run too, started where config.json lies.
+  const ingest = await call("POST", "/ingest", { text: "A note to file." }, token);
+  expect([ingest.spec.cwd, ingest.spec.settings]).toEqual([data, configDenied()]);
+  await until(ingest.id, "done");
 
   // A reader list saved before a read tool was added still gets it, and keeps what the owner added.
   await call("PUT", "/config", { reader: { allowedTools: ["Read", "mcp__slack__read"] } }, token);
@@ -414,7 +427,7 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
   const run = await call("POST", `/automations/${retro.id}/run`, {}, token);
   expect(run.spec.permissionMode).toBe("dontAsk");
   expect(run.spec.allowedTools).toEqual(expect.arrayContaining(["Bash(bun run usage:*)", "Bash(bun run telemetry:*)"]));
-  expect(run.spec.disallowedTools).toEqual([]);
+  expect([run.spec.disallowedTools, run.spec.settings]).toEqual([[], configDenied()]);
   expect(readFileSync(join(data, "runs", `${run.id}.jsonl`), "utf8")).toContain("bun run usage 1");
   await until(run.id, "done");
   // The Shuttle's session is warm here, so the daily turn resumes it.

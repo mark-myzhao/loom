@@ -294,6 +294,8 @@ export interface ProjectSnapshot extends Project {
 export interface Snapshot {
   dataDir: string;
   config: Config;
+  /** Today's cost of the runs started under the charter, in USD, checked against charter.dailyUsd. */
+  charterSpent: number;
   /** The model Claude Code uses when none is passed (an id or an alias), from ~/.claude/settings.json; empty when unset. */
   cliModel: string;
   /** The effort Claude Code uses when none is passed, by model ("" for any model), from ~/.claude/settings.json. */

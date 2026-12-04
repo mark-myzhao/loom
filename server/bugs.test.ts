@@ -12,7 +12,7 @@ import * as store from "./store";
 import type { Snapshot, TimelineEvent } from "./types";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Ctx, type AppCtx } from "../web/lib";
+import { Ctx, money, type AppCtx } from "../web/lib";
 
 // DOMPurify needs a browser window; Settings renders no markdown, so a stub lets it render here.
 mock.module("dompurify", () => ({ default: { addHook() {}, sanitize: (s: string) => s } }));
@@ -224,10 +224,29 @@ test("T-044: Settings offers every Claude automation as the charter's retro, and
     const claude = automations.filter((a) => a.kind === "claude").map((a) => a.id);
     const retro = pick([undefined, ...claude]);
     const config = { ...store.DEFAULT_CONFIG, charter: { project: "loom", dailyUsd: 25, threads: 2, retro } };
-    const snap = { config, automations, dataDir: "" } as unknown as Snapshot;
+    const snap = { config, automations, dataDir: "", charterSpent: 0 } as unknown as Snapshot;
     const html = renderToStaticMarkup(createElement(Ctx.Provider, { value: { snap } as AppCtx }, createElement(Settings, { onClose: () => {} })));
     const options = [...html.matchAll(/<option[^>]*>/g)].map(([tag]) => ({ value: tag.match(/value="([^"]*)"/)![1], selected: tag.includes("selected") }));
     expect(options.map((o) => o.value)).toEqual(["", ...claude]);
     expect(options.find((o) => o.selected)?.value).toBe(retro ?? "");
+  }
+});
+
+test("T-058: Settings shows today's charter spend and the budget and Thread limit the owner set", () => {
+  for (let i = 0; i < 30; i++) {
+    const charter = { project: "loom", dailyUsd: rand(100), threads: rand(9) };
+    const charterSpent = rand(10_000) / 100;
+    const snap = { config: { ...store.DEFAULT_CONFIG, charter }, automations: [], dataDir: "", charterSpent } as unknown as Snapshot;
+    const html = renderToStaticMarkup(createElement(Ctx.Provider, { value: { snap } as AppCtx }, createElement(Settings, { onClose: () => {} })));
+    expect(html).toContain(`${money(charterSpent)} spent today on loom`);
+    const numbers = [...html.matchAll(/<input type="number"[^>]*value="([^"]*)"/g)].map((m) => Number(m[1]));
+    expect(numbers.slice(-2)).toEqual([charter.dailyUsd, charter.threads]);
+  }
+});
+
+test("T-058: a Loom Thread may not write config.json, which holds the charter", () => {
+  for (const data of [join(app, "data"), join(scratch, "loom-data")]) {
+    const { settings } = loomThreadPermissions(app, data);
+    expect(settings.permissions.deny).toEqual([`Edit(/${join(data, "config.json")})`]);
   }
 });
