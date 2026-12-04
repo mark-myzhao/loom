@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
-import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
+import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, ownersMergeWord, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
@@ -456,9 +456,11 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
     ...(ended.length ? ["Since your last reply these runs ended:"] : []),
     ...ended.map((r) => `- run ${r.id} (${r.kind}, "${r.title}") ${r.status}${r.error ? `: ${firstLine(r.error, 200)}` : ""}`),
     ...(restarted ? [`Loom restarted on ${git("rev-parse", "--short", "HEAD")}, merged for ${restarted}: Threads started now run on it.`] : []),
+    ...mergedOnWord,
     ...(daily ? [`The owner has not written: the retro ended, so this is the daily turn${new Date().getDay() === 1 ? ", on a Monday" : ""}.`]
       : wake ? [`The owner has not written: Loom woke you because ${restarted ? "it restarted on merged code" : "these Threads ended"}.`] : []),
   ];
+  mergedOnWord = [];
   const cold = !last?.endedAt || Date.now() - Date.parse(last.endedAt) > CACHE_COLD_MS;
   if (last?.sessionId && fresh !== true && !cold) return sendMessage(last.id, [...news, "---", text].join("\n"), override);
 
@@ -675,12 +677,8 @@ async function seeMerges() {
       const stacked = prs.filter((_, i) => states[i]?.startsWith("MERGED ") && states[i] !== "MERGED main");
       if (stacked.length)
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${stacked.join(", ")} ${STACKED}, so Loom will not see its work reach main. Say how this task should end.` });
-      else if (states.every((s) => s === "MERGED main")) {
-        const exit = store.countChecklist(store.extractSection(t.body, "Exit criteria"));
-        const open = exit.total - exit.checked;
-        store.patchTask(slug, t.id, { status: open ? "review" : "done", comment: `Merged: ${prs.join(", ")}${open ? `. ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
-        if (slug === LOOM_PROJECT) restartAfter = key;
-      } else if (closed.length && !asked.length)
+      else if (states.every((s) => s === "MERGED main")) recordMerge(slug, t.id, `Merged: ${prs.join(", ")}.`);
+      else if (closed.length && !asked.length)
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${closed.join(", ")} was closed without merging. Reopen it, or say how this task should end.` });
     }
   }
@@ -704,13 +702,52 @@ async function mergeOnApprove(m: RunMeta) {
     ?? ((await gh("pr", "merge", url!, "--squash", "--delete-branch")) === undefined ? "gh pr merge failed" : undefined);
   if (why) {
     store.patchTask(slug, id, { status: "review" }, "loom");
-    store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom did not merge ${url ?? `PR #${n}`}: ${why}. Merge it yourself, or say what to change.` });
+    // The question names the head the owner is shown; their "merge #n" merges only that head.
+    const head = url && (await gh("pr", "view", url, "--json", "headRefOid", "-q", ".headRefOid"));
+    const ask = head ? `Say "merge #${n}" and Loom merges it at ${head}` : "Merge it yourself";
+    store.appendEvent(slug, id, { by: "loom", type: "question", body: `Loom did not merge ${url ?? `PR #${n}`}: ${why}. ${ask}, or say what to change.` });
     return;
   }
+  recordMerge(slug, id, `Merged ${url} on ${reviewer}'s approve.`);
+}
+
+/** A merge on its task: done only when every exit criterion is ticked (ADR 0047). */
+function recordMerge(slug: string, id: string, comment: string) {
   const exit = store.countChecklist(store.extractSection(store.readTask(slug, id)?.body ?? "", "Exit criteria"));
   const open = exit.total - exit.checked;
-  store.patchTask(slug, id, { status: open ? "review" : "done", comment: `Merged ${url} on ${reviewer}'s approve.${open ? ` ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
-  restartAfter = `${slug}/${id}`;
+  store.patchTask(slug, id, { status: open ? "review" : "done", comment: `${comment}${open ? ` ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
+  if (slug === LOOM_PROJECT) restartAfter = `${slug}/${id}`;
+}
+
+/** What Loom did on the owner's last "merge #n", for the Shuttle's next turn. */
+let mergedOnWord: string[] = [];
+
+/**
+ * The owner's "merge #n" (ADR 0048), called only for a request with the owner's token: merges each
+ * named PR Loom refused and asked about and has not seen merged, whatever the refusal was, since the
+ * owner read it, and only at the head its latest refusal named, so commits pushed since merge nothing.
+ * Answers one line per PR named.
+ */
+async function mergeOnOwnersWord(text: unknown): Promise<string[]> {
+  const said: string[] = [];
+  for (const n of ownersMergeWord(typeof text === "string" ? text : "")) {
+    const asked = store.listTasks(LOOM_PROJECT).flatMap((t) => {
+      const log = store.readTimeline(LOOM_PROJECT, t.id);
+      const merged = log.filter((e) => e.by === "loom" && e.type === "comment" && e.body.startsWith("Merged")).flatMap((e) => e.body.match(PR_URL) ?? []);
+      return log.filter((e) => e.by === "loom" && e.type === "question")
+        .map((e) => /^Loom did not merge (\S+\/pull\/(\d+)): .* merges it at ([0-9a-f]{40}),/.exec(e.body))
+        .filter((m) => m?.[2] === n && !merged.includes(m[1]!))
+        .map((m) => ({ id: t.id, url: m![1]!, head: m![3]! }));
+    }).at(-1);
+    if (!asked) said.push(`Loom did not merge #${n}: it has no open refusal of that PR.`);
+    else if ((await gh("pr", "merge", asked.url, "--squash", "--delete-branch", "--match-head-commit", asked.head)) === undefined)
+      said.push(`Loom could not merge ${asked.url}: gh pr merge failed, or its head moved from ${asked.head.slice(0, 7)} since Loom asked.`);
+    else {
+      recordMerge(LOOM_PROJECT, asked.id, `Merged ${asked.url} on the owner's word.`);
+      said.push(`Loom merged ${asked.url} on the owner's word.`);
+    }
+  }
+  return said;
 }
 
 /** The checkout this server runs from; a test points it at a scratch clone. */
@@ -984,6 +1021,7 @@ async function api(req: Request, url: URL): Promise<Response> {
     const b = await readBody(req);
     // Only listed values pass, since they become CLI arguments.
     const override = { model: MODELS.find((m) => m.value === b.model)?.value, effort: EFFORTS.find((e) => e === b.effort) };
+    if (isOwner(req)) mergedOnWord = await mergeOnOwnersWord(b.text);
     return json(talkToShuttle(b.text, b.fresh, override));
   }
 
@@ -1062,7 +1100,15 @@ async function api(req: Request, url: URL): Promise<Response> {
         if (!Number.isInteger(b.index) || typeof b.checked !== "boolean") bad("index and checked are required");
         return json(store.toggleChecklist(slug, id, b.index, b.checked));
       }
-      if (P("POST", "tasks", null, "note")) return json(note(slug, id, await readBody(req), isOwner(req)));
+      if (P("POST", "tasks", null, "note")) {
+        const b = await readBody(req);
+        // The owner's "merge #n" on the board does what it does in the conversation. A merge is on its
+        // task's timeline; a failed one becomes a question under the note, so the board shows it.
+        const said = isOwner(req) ? await mergeOnOwnersWord(b.text) : [];
+        const noted = note(slug, id, b, isOwner(req));
+        for (const line of said.filter((l) => !l.startsWith("Loom merged"))) store.appendEvent(slug, id, { by: "loom", type: "question", body: line });
+        return json(noted);
+      }
       if (P("POST", "tasks", null, "unblock")) return json(unblock(slug, id, (await readBody(req)).text, isOwner(req)));
       if (P("POST", "tasks", null, "delegate")) return json(delegate(slug, id, await readBody(req), by));
     }
