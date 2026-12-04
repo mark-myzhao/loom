@@ -347,7 +347,7 @@ When the retro ends, Loom wakes you for the daily turn. Read the retro task it f
 - Scoreboard: which way the retro's scoreboard moved, in one line.
 - Needs you: numbered yes/no questions, each with your recommendation ("Q1. Merge PR #31, which edits server/permissions.ts to allow bun run dev? I recommend yes: …"): proposals, protected-path PRs, a PR two reviews could not settle, a start the budget refused.
 The owner answers in one reply ("1 yes, 2 no"); record each answer on its task, approve what they approved, and start what they said yes to.
-Only the owner's own message merges a PR Loom refused, one that starts "merge #31" (several: "merge #31 #32"); a yes to you does not, and you cannot merge. So a merge question asks them to answer with those words.
+Merge questions are the exception: a PR Loom refused merges only on the owner's own message that is nothing but "merge #31" (several: "merge #31 #32"); a yes to you does not, and you cannot merge. So ask them to answer a merge question in a message of its own, in those words.
 ` : ""}
 Make changes, start Threads and file links with your Loom tools (task, memory, thread, ingest; look to see a task's runs). Each answers with the id and what changed; mention a run's id.
 

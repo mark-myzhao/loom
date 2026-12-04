@@ -11,7 +11,7 @@ When the merge rule (ADR 0038) refuses a PR, for a protected path or a missing a
 
 ## Decision
 
-A message the owner sends from the dashboard, to the Shuttle or as a note, that starts with `merge` and names PRs by number (`merge #49 #50`) makes the server merge each named PR that Loom refused and has not seen merged, whatever the refusal was. The server reads the words only from a request that carries the owner's token (ADR 0012). Loom's refusal question names the words. A PR Loom never refused is not merged this way. The matching lives in `server/permissions.ts`, a protected path.
+A message the owner sends from the dashboard, to the Shuttle or as a note, that is nothing but `merge` and PR numbers (`merge #49 and #50`) makes the server merge each named PR that Loom refused and has not seen merged, whatever the refusal was. The server reads the words only from a request that carries the owner's token (ADR 0012). Loom's refusal question names the words and the PR's head commit, and the merge is pinned to that head (`--match-head-commit`), so the owner's yes covers only the commits they were asked about. A PR Loom never refused is not merged this way. The matching lives in `server/permissions.ts`, a protected path.
 
 ## Consequences
 

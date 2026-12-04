@@ -155,8 +155,10 @@ export async function mergeRefusal(
 }
 
 /**
- * The owner's word that merges PRs Loom refused (ADR 0048): the numbers in a message that starts with
- * "merge", as in "merge #49 #50". The server reads it only from a request with the owner's token, which
- * no agent's text carries, so the Shuttle relaying "the owner approved" merges nothing.
+ * The owner's word that merges PRs Loom refused (ADR 0048): the numbers in a message that is nothing
+ * but the order, as in "merge #49 and #50", so "merge conflicts on #31?" merges nothing. The server
+ * reads it only from a request with the owner's token, which no agent's text carries, so the Shuttle
+ * relaying "the owner approved" merges nothing.
  */
-export const ownersMergeWord = (text: string) => (/^\s*merge\b/i.test(text) ? [...text.matchAll(/#(\d+)\b/g)].map((m) => m[1]!) : []);
+export const ownersMergeWord = (text: string) =>
+  (/^\s*merge(\s*(#\d+|,|and))+[\s.!]*$/i.test(text) ? [...text.matchAll(/#(\d+)/g)].map((m) => m[1]!) : []);

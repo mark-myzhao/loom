@@ -35,8 +35,9 @@ chmodSync(fakeClaude, 0o755);
 // into a stacked branch, any other open. For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13 and 31 change a protected file, 14 an ADR already on main,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
-// green, clean, adds an ADR and merges.
+// green, clean, adds an ADR and merges. Every PR's head is HEAD; a merge pinned to another head fails.
 const ghLog = join(data, "gh.log");
+const HEAD = "a".repeat(40);
 const files = (path: string, changeType: string) => JSON.stringify({ mergeable: "MERGEABLE", files: [{ path, changeType }] });
 mkdirSync(join(data, "bin"));
 writeFileSync(join(data, "bin", "gh"), `#!/bin/sh
@@ -55,7 +56,8 @@ case "$*" in
   "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
   "pr view "*/pull/19" --json mergeable,files") echo 'not json';;
   "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
-  "pr merge "*" --squash --delete-branch") exit 0;;
+  "pr view "*" --json headRefOid -q .headRefOid") echo ${HEAD};;
+  "pr merge "*" --squash --delete-branch"|"pr merge "*" --squash --delete-branch --match-head-commit ${HEAD}") exit 0;;
   *) exit 1;;
 esac
 `);
@@ -461,7 +463,7 @@ test("a task in review is done once every PR its report names is merged; a close
 
   const merged = await detail(ids[0]!);
   expect(merged.task.status).toBe("done");
-  expect(merged.timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/1" });
+  expect(merged.timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/1." });
   const closed = await detail(ids[1]!);
   expect(closed.task.status).toBe("review");
   expect(closed.timeline.at(-1)).toMatchObject({ by: "loom", type: "question" });
@@ -583,7 +585,7 @@ test("the merge rule refuses a PR, with one question, unless a fresh review run 
     expect(wrote).toHaveLength(1);
     expect(wrote[0]).toMatchObject({ type: "question" });
     expect(wrote[0].body).toStartWith(`Loom did not merge https://github.com/o/r/pull/${n}: ${why}`);
-    expect(wrote[0].body).toEndWith(`. Say "merge #${n}" and Loom merges it, or say what to change.`);
+    expect(wrote[0].body).toEndWith(`. Say "merge #${n}" and Loom merges it at ${HEAD}, or say what to change.`);
   }
   expect(readFileSync(ghLog, "utf8")).not.toContain("pr merge");
 }, 60_000);
@@ -604,17 +606,23 @@ test("T-050: the owner's \"merge #n\" merges a PR Loom refused; an agent's same 
   // An agent: the Shuttle's message route and a note, without the owner's token.
   await until((await call("POST", "/shuttle", { text: "merge #31" })).id, "done");
   await call("POST", `/projects/loom/tasks/${id}/note`, { text: "merge #31" });
+  // The owner's words that only mention merging and a PR are no order.
+  await until((await call("POST", "/shuttle", { text: "merge conflicts on #31, can you look?" }, token)).id, "done");
   expect(merges()).toHaveLength(before);
   expect((await detail()).task.status).toBe("review");
 
   await until((await call("POST", "/shuttle", { text: "merge #31 and #77" }, token)).id, "done");
-  expect(merges().slice(before)).toEqual(["pr merge https://github.com/o/r/pull/31 --squash --delete-branch"]);
+  expect(merges().slice(before)).toEqual([`pr merge https://github.com/o/r/pull/31 --squash --delete-branch --match-head-commit ${HEAD}`]);
   const { task, timeline } = await detail();
   expect(timeline.filter((e: any) => e.by === "loom" && e.type === "comment").map((e: any) => e.body)).toEqual(["Merged https://github.com/o/r/pull/31 on the owner's word."]);
   expect(task.status).toBe("done");
-  // Merged once: the same word again finds no open refusal.
+  // The Shuttle hears what Loom did, so its answer matches.
+  expect(readFileSync(sent, "utf8")).toContain("Loom merged https://github.com/o/r/pull/31 on the owner's word.");
+  expect(readFileSync(sent, "utf8")).toContain("Loom did not merge #77: it has no open refusal of that PR.");
+  // Merged once: the same word again finds no open refusal, and says so on the board.
   await call("POST", `/projects/loom/tasks/${id}/note`, { text: "merge #31" }, token);
   expect(merges().slice(before)).toHaveLength(1);
+  expect((await detail()).timeline).toContainEqual(expect.objectContaining({ by: "loom", type: "question", body: "Loom did not merge #31: it has no open refusal of that PR." }));
 }, 30_000);
 
 /** Commits a server/index.ts to the scratch origin's main from a second clone. */
