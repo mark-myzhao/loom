@@ -45,6 +45,13 @@ export function retroPermissions(reader: { allowedTools: string[]; disallowedToo
   };
 }
 
+/**
+ * config.json holds the charter and the run permissions, which only the owner sets (ADR 0050). Every
+ * agent run that can write files carries this deny rule in its settings; Claude Code applies it in any
+ * permission mode, to the file tools and to the Bash sandbox alike.
+ */
+export const configDenied = (data: string) => ({ permissions: { deny: [`Edit(/${join(data, "config.json")})`] } });
+
 /** Threads, unless config.agent overrides them. */
 export const THREAD_PERMISSIONS = {
   permissionMode: "auto",
@@ -96,9 +103,6 @@ export function loomThreadPermissions(appRoot: string, data: string) {
   // `git -C <path>` only for the read commands and the two folders' exact paths, so git writes still
   // run only in the worktree; a wildcard path could swallow the subcommand and let a write through.
   const gitReadsIn = [appRoot, data].flatMap((r) => GIT_READ.map((c) => c.replace("git", `git -C ${r}`)));
-  // config.json holds the charter and the run permissions, which only the owner sets (ADR 0050). An Edit
-  // deny rule also keeps the sandbox's commands from writing the file.
-  const config = join(data, "config.json");
   return {
     permissionMode: "dontAsk",
     // An Edit rule covers Write too; "//" marks an absolute path.
@@ -108,7 +112,7 @@ export function loomThreadPermissions(appRoot: string, data: string) {
       // Exact, not a prefix: any other printenv would copy a token in Loom's environment into the transcript.
       "Bash(printenv TMPDIR)"],
     settings: {
-      permissions: { deny: [`Edit(/${config})`] },
+      ...configDenied(data),
       sandbox: {
         enabled: true,
         failIfUnavailable: true,

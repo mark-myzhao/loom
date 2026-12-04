@@ -10,7 +10,7 @@ The owner set two hard constraints on Loom developing itself: "you are not allow
 | --- | --- | --- |
 | Shuttle | no Write or Edit tool; Loom tools write only under `DATA` (ADR 0026, 0031) | already holds |
 | Thread on project `loom` | `permissionMode: "dontAsk"`, so an unlisted call is refused rather than prompted; `Write` and `Edit` allowed only under `APP_ROOT`, and under `DATA` when it lies outside `APP_ROOT` | file tools writing elsewhere |
-| Thread on project `loom` | a `permissions.deny` rule `Edit(<DATA>/config.json)`, which Claude Code applies to the file tools and the sandbox alike (ADR 0050) | an agent setting the charter, its own permissions or the run limits |
+| Every Thread, ingest and automation run (the retro included) | a `permissions.deny` rule `Edit(<DATA>/config.json)`, which Claude Code applies in any mode, to the file tools and the sandbox alike (ADR 0050) | an agent setting the charter, its own permissions or the run limits |
 | Thread on project `loom` | the safe Bash list below, and no other command | shell writes and programs |
 | Thread on project `loom` | Claude Code's Bash sandbox (Seatbelt on macOS), with `sandbox.filesystem.allowWrite` naming only the two folders and no unsandboxed retry | writes made by code the Thread runs: `bun test`, a test helper, `git diff --output` |
 | Thread on project `loom` | `TMPDIR`, `BUN_INSTALL_CACHE_DIR` and `XDG_CACHE_HOME` pointed at `APP_ROOT/.tmp` (gitignored); `GH_NO_UPDATE_NOTIFIER=1` | tests that use `tmpdir()`, and tools writing to `/var/folders` or `~` (gh caches a `run view --log` zip under `~/.cache`) |

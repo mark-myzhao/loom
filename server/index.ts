@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
-import { LOOM_PROJECT, loomThreadPermissions, mergeRefusal, ownersMergeWord, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
+import { configDenied, LOOM_PROJECT, loomThreadPermissions, mergeRefusal, ownersMergeWord, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
@@ -208,6 +208,7 @@ function readerSpec(cfg: Config, cwd: string): RunSpec {
     permissionMode: cfg.reader.permissionMode,
     allowedTools: cfg.reader.allowedTools,
     disallowedTools: cfg.reader.disallowedTools,
+    settings: configDenied(DATA),
     ...(cfg.reader.model ? { model: cfg.reader.model } : {}),
   };
 }
@@ -272,7 +273,7 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
 
   const perms = slug === LOOM_PROJECT
     ? loomThreadPermissions(store.APP_ROOT, DATA)
-    : { permissionMode: cfg.agent.permissionMode, allowedTools: cfg.agent.allowedTools, settings: undefined };
+    : { permissionMode: cfg.agent.permissionMode, allowedTools: cfg.agent.allowedTools, settings: configDenied(DATA) };
   // A worktree branches from the remote's default branch, fetched first: Claude Code's own fetch gives
   // up after a few seconds, and a Thread built on a stale main overlaps work already merged.
   if (useWorktree) Bun.spawnSync(["git", "fetch", "origin"], { cwd: repoPath, timeout: 30_000, stdout: "ignore", stderr: "ignore" });
@@ -529,7 +530,7 @@ function shuttleMayStart(slug: string, taskId: string): boolean {
   if (charter?.project === slug) {
     if (failedRestart) bad(`the charter's starts stop until Loom restarts: the merge for ${failedRestart} did not boot`, 403);
     const runs = listRuns().filter((r) => r.charter);
-    const spent = charterSpentToday(runs);
+    const spent = charterSpentToday();
     if (spent >= charter.dailyUsd)
       bad(`over the charter's budget: $${spent.toFixed(2)} of $${charter.dailyUsd} spent today; only the owner can start more today`, 403);
     if (runs.filter((r) => r.status === "queued" || r.status === "running").length >= charter.threads)
@@ -547,8 +548,8 @@ function shuttleMayStart(slug: string, taskId: string): boolean {
 }
 
 /** Today's cost of the runs started under the charter: what the budget is checked against, and what Settings shows. */
-const charterSpentToday = (runs = listRuns().filter((r) => r.charter)) =>
-  runs.filter((r) => store.today(new Date(r.createdAt)) === store.today()).reduce((n, r) => n + r.costUsd, 0);
+const charterSpentToday = () =>
+  listRuns().filter((r) => r.charter && store.today(new Date(r.createdAt)) === store.today()).reduce((n, r) => n + r.costUsd, 0);
 
 // ---------- the Shuttle's Loom tools (ADR 0031) ----------
 
