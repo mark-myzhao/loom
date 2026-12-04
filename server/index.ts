@@ -443,7 +443,9 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
   const cfg = store.loadConfig();
   const last = getRun(store.loadState().shuttle ?? "");
   if (last && (last.status === "queued" || last.status === "running")) {
-    bad(last.waitingUntil ? `the Shuttle hit the ${carriesOnAt(last.waitingUntil)}` : "the Shuttle is still answering", 409);
+    // A merge that happened while a turn started is kept for the next turn and told now, never lost.
+    const busy = last.waitingUntil ? `the Shuttle hit the ${carriesOnAt(last.waitingUntil)}` : "the Shuttle is still answering";
+    bad(mergedOnWord.length ? `${busy}; it hears on its next turn: ${mergedOnWord.join(" ")}` : `${busy}, so Loom did nothing with your message`, 409);
   }
   writeShuttleSessions();
   const ended = listRuns().filter((r) => r.kind !== "shuttle" && r.endedAt && r.endedAt > (last?.endedAt ?? "")).slice(0, 10);
@@ -456,11 +458,10 @@ function talkToShuttle(textIn: unknown, fresh: unknown, override: Override, wake
     ...(ended.length ? ["Since your last reply these runs ended:"] : []),
     ...ended.map((r) => `- run ${r.id} (${r.kind}, "${r.title}") ${r.status}${r.error ? `: ${firstLine(r.error, 200)}` : ""}`),
     ...(restarted ? [`Loom restarted on ${git("rev-parse", "--short", "HEAD")}, merged for ${restarted}: Threads started now run on it.`] : []),
-    ...mergedOnWord,
+    ...mergedOnWord.splice(0),
     ...(daily ? [`The owner has not written: the retro ended, so this is the daily turn${new Date().getDay() === 1 ? ", on a Monday" : ""}.`]
       : wake ? [`The owner has not written: Loom woke you because ${restarted ? "it restarted on merged code" : "these Threads ended"}.`] : []),
   ];
-  mergedOnWord = [];
   const cold = !last?.endedAt || Date.now() - Date.parse(last.endedAt) > CACHE_COLD_MS;
   if (last?.sessionId && fresh !== true && !cold) return sendMessage(last.id, [...news, "---", text].join("\n"), override);
 
@@ -501,14 +502,20 @@ let dailyTurn = false;
 /** The task whose merge this server started on: the Shuttle's next woken turn names the commit (ADR 0044). */
 let restartedFor: string | undefined;
 
+/** The Shuttle's last turn is queued or running, so a new message must wait for it. */
+function shuttleBusy() {
+  const last = getRun(store.loadState().shuttle ?? "");
+  return !!last && (last.status === "queued" || last.status === "running");
+}
+
 /**
  * A Thread that ends, fails or asks gives the Shuttle a turn of its own, so its report reaches the
  * owner without them writing first, and so do the charter's retro and a restart on merged code. One
  * that ends mid-turn waits for the turn to finish (ADR 0032).
  */
 function wakeShuttle() {
+  if (shuttleBusy()) return;
   const last = getRun(store.loadState().shuttle ?? "");
-  if (last && (last.status === "queued" || last.status === "running")) return;
   if (!dailyTurn && !restartedFor && !listRuns().some((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""))) return;
   talkToShuttle("", false, {}, true);
 }
@@ -719,8 +726,11 @@ function recordMerge(slug: string, id: string, comment: string) {
   if (slug === LOOM_PROJECT) restartAfter = `${slug}/${id}`;
 }
 
-/** What Loom did on the owner's last "merge #n", for the Shuttle's next turn. */
-let mergedOnWord: string[] = [];
+/**
+ * What Loom did on the owner's "merge #n"s since the Shuttle's last turn, which drains it. One array
+ * for the server's life, so a push that awaited a merge never lands in one a turn already replaced.
+ */
+const mergedOnWord: string[] = [];
 
 /**
  * The owner's "merge #n" (ADR 0048), called only for a request with the owner's token: merges each
@@ -1021,7 +1031,8 @@ async function api(req: Request, url: URL): Promise<Response> {
     const b = await readBody(req);
     // Only listed values pass, since they become CLI arguments.
     const override = { model: MODELS.find((m) => m.value === b.model)?.value, effort: EFFORTS.find((e) => e === b.effort) };
-    if (isOwner(req)) mergedOnWord = await mergeOnOwnersWord(b.text);
+    // A busy Shuttle refuses the message before Loom merges on it; lines add up until a turn hears them.
+    if (isOwner(req) && !shuttleBusy()) mergedOnWord.push(...(await mergeOnOwnersWord(b.text)));
     return json(talkToShuttle(b.text, b.fresh, override));
   }
 
