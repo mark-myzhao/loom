@@ -295,7 +295,9 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
 
   const spec: RunSpec = {
     cwd: ownWorktree ?? repoPath,
-    addDirs: [store.projectDir(slug)],
+    // dontAsk refuses even a listed read like `ls` or `head` outside the working directories, so a Thread
+    // on Loom gets both its folders; its writes still follow the Edit rules and the sandbox.
+    addDirs: [store.projectDir(slug), ...(slug === LOOM_PROJECT ? [store.APP_ROOT, DATA] : [])],
     pluginDirs: [join(import.meta.dir, "..", "plugins", "thread")],
     permissionMode: perms.permissionMode,
     allowedTools: perms.allowedTools,

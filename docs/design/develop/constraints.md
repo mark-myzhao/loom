@@ -31,11 +31,11 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 
 | Group | Allowed |
 | --- | --- |
-| Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname` |
+| Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname`, and exactly `printenv TMPDIR` (any other `printenv` would copy a token from Loom's environment into the transcript) |
 | Make a folder | `mkdir -p` (sandbox-bound) |
 | git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get`; each also as `git -C <app root>` and `git -C <data folder>` |
-| git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
-| git, remote | `git fetch origin`, `git push origin`, `git push -u origin`, `git push --force-with-lease origin` for a rebased PR branch (branch protection keeps `main` out of reach) |
+| git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --no-edit origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
+| git, remote | `git fetch origin`, `git push origin`, `git push -u origin`, `git push -q origin`, `git push -q -u origin`, `git push --force-with-lease origin` for a rebased PR branch (branch protection keeps `main` out of reach). A prefix matches flags only in the order listed, so each form agents write is listed |
 | GitHub, read | `gh pr view`/`list`/`diff`/`checks`/`status`, `gh run list`/`view` (CI logs), `gh workflow list`/`view`, `gh issue list`/`view`, `gh repo view`, `gh release list`/`view`, `gh search`, `gh status`, `gh help` |
 | GitHub, write | `gh pr create`, `gh pr comment`, `gh pr edit`, `gh pr ready` |
 | Checks | `bun test`, `bun run typecheck`, `bun run e2e` (paid; review and Shuttle-touching changes only), `bun run usage`, `bun run telemetry` |
@@ -51,7 +51,7 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 
 ## Reads are open (ADR 0041)
 
-Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, ToolSearch, the MCP resource readers and the read calls of the claude.ai connectors (Claude Docs, Google Docs, Drive, Sheets, Slides). A Thread on `loom` also gets `Agent`, so a skill's subagents run under the same limits. The Shuttle gets the GitHub reads above as Bash rules, beside its ADR 0035 list, and WebFetch and WebSearch; it is not sandboxed, so `git log`, `git diff` and `sort` stay off its list. Reader runs keep no shell. Saved `allowedTools` in `config.json` add to these defaults rather than replace them, so a read tool added here reaches settings saved earlier; the reader's `disallowedTools` takes one away.
+Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, ToolSearch, the MCP resource readers and the read calls of the claude.ai connectors (Claude Docs, Google Docs, Drive, Sheets, Slides). A Thread on `loom` also gets `Agent`, so a skill's subagents run under the same limits. The Shuttle gets the GitHub reads above as Bash rules, beside its ADR 0035 list, and WebFetch and WebSearch; it is not sandboxed, so `git log`, `git diff` and `sort` stay off its list. Reader runs keep no shell. `dontAsk` refuses even a listed read such as `ls` or `head` on a path outside the session's working directories, so a Thread on `loom` gets the app root and the data folder by `--add-dir` beside its project folder. The Shuttle's prompt rules out `for` and `while` loops, which Claude Code refuses because it cannot vet their bodies. Saved `allowedTools` in `config.json` add to these defaults rather than replace them, so a read tool added here reaches settings saved earlier; the reader's `disallowedTools` takes one away.
 
 ## The writes each run needs
 
@@ -62,6 +62,7 @@ Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, Tool
 | Thread on `loom` | task file, timeline, artifacts, memory | `Edit(//<DATA>/**)`, or the `APP_ROOT` rule when `DATA` lies inside it |
 | Thread on `loom` | worktree files, commits | `Edit(//<APP_ROOT>/**)`, `git add`, `git commit`; the sandbox lets `.git` be written |
 | Thread on `loom` | push, PR, PR comment | `git push -u origin`, `gh pr create`, `gh pr comment`, `gh pr edit`; network to GitHub through the sandbox proxy. The sandbox keeps `.git/config` read-only, so `-u` pushes but cannot record the upstream; later pushes name the branch |
+| Thread on `loom` | PR and comment bodies | the Write tool into `APP_ROOT/.tmp` (gitignored, shared by every Thread, so the name starts with the Thread's address), passed with `--body-file`: the Edit rules refuse `/tmp`, and `dontAsk` refuses a `--body` with backticks it cannot vet. The brief says so |
 
 ## As built
 

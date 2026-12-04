@@ -76,8 +76,10 @@ const SAFE_BASH = [
   "echo", "which", "file", "du", "cut", "tr", "comm", "cmp", "nl", "basename", "dirname", "realpath", "shasum", "uname",
   ...GIT_READ,
   "git add", "git commit", "git switch", "git branch", "git restore", "git mv", "git rm", "git merge --ff-only",
-  "git merge origin/main", "git rebase origin/main", "git rebase --continue", "git rebase --skip", "git rebase --abort",
-  "git merge --abort", "git fetch origin", "git push origin", "git push -u origin", "git push --force-with-lease origin",
+  "git merge origin/main", "git merge --no-edit origin/main", "git rebase origin/main", "git rebase --continue",
+  "git rebase --skip", "git rebase --abort", "git merge --abort", "git fetch origin",
+  // A prefix rule matches flags only in the order listed, so the forms agents write are each listed.
+  "git push origin", "git push -u origin", "git push -q origin", "git push -q -u origin", "git push --force-with-lease origin",
   ...GH_READ, "gh pr create", "gh pr comment", "gh pr edit", "gh pr ready",
   "bun test", "bun run typecheck", "bun run e2e", "bun run usage", "bun run telemetry",
 ];
@@ -99,7 +101,9 @@ export function loomThreadPermissions(appRoot: string, data: string) {
     // An Edit rule covers Write too; "//" marks an absolute path.
     // Agent: a skill's subagents (code review) run under these same limits.
     allowedTools: [...READ_TOOLS, "Skill", "Agent", ...roots.map((r) => `Edit(/${r}/**)`),
-      ...[...SAFE_BASH, ...gitReadsIn].map((c) => `Bash(${c}:*)`)],
+      ...[...SAFE_BASH, ...gitReadsIn].map((c) => `Bash(${c}:*)`),
+      // Exact, not a prefix: any other printenv would copy a token in Loom's environment into the transcript.
+      "Bash(printenv TMPDIR)"],
     settings: {
       sandbox: {
         enabled: true,
