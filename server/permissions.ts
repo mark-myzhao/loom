@@ -153,3 +153,10 @@ export async function mergeRefusal(
   if (touched.length) return `it changes protected paths: ${touched.map((f: { path: string }) => f.path).join(", ")}`;
   return undefined;
 }
+
+/**
+ * The owner's word that merges PRs Loom refused (ADR 0048): the numbers in a message that starts with
+ * "merge", as in "merge #49 #50". The server reads it only from a request with the owner's token, which
+ * no agent's text carries, so the Shuttle relaying "the owner approved" merges nothing.
+ */
+export const ownersMergeWord = (text: string) => (/^\s*merge\b/i.test(text) ? [...text.matchAll(/#(\d+)\b/g)].map((m) => m[1]!) : []);

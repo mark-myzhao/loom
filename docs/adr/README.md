@@ -51,6 +51,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0045](0045-a-fixed-bug-comes-with-its-property-test.md) | A fixed bug comes with its property test | Accepted | Built |
 | [0046](0046-a-thread-hands-other-tasks-changes-through-its-report.md) | A Thread hands a change to another task through its report | Accepted | Built |
 | [0047](0047-a-merge-closes-a-task-only-when-its-exit-criteria-hold.md) | A merge closes a task only when its exit criteria hold | Accepted | Built |
+| [0048](0048-the-owners-word-merges-a-pr-loom-refused.md) | The owner's word merges a PR Loom refused | Accepted | Built |
 
 ## Adding one
 
