@@ -53,6 +53,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0047](0047-a-merge-closes-a-task-only-when-its-exit-criteria-hold.md) | A merge closes a task only when its exit criteria hold | Accepted | Built |
 | [0048](0048-the-owners-word-merges-a-pr-loom-refused.md) | The owner's word merges a PR Loom refused | Accepted | Built |
 | [0049](0049-the-merge-rule-waits-for-pending-ci.md) | The merge rule waits for pending CI | Accepted | Built |
+| [0050](0050-wake-the-shuttle-only-when-an-end-needs-it.md) | Wake the Shuttle only when a Thread's end needs it | Accepted | Built |
 
 ## Adding one
 
