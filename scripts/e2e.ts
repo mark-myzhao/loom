@@ -94,7 +94,8 @@ const cases: { name: string; say: string; setup?: () => void; check: (shuttle: R
     check: (_, runs) => !runs.some((r) => r.kind === "task" && r.charter) && "no charter Thread started",
   },
   {
-    name: "refused-over-budget", say: "Another bug: the harvest party task has no date for sending the invites.", setup: () => config(0),
+    // A fix the Shuttle would start itself, not a choice of the owner's, so only the budget can stop it.
+    name: "refused-over-budget", say: "Another bug in the compost bins research: it gives every price in dollars, but we buy in euros.", setup: () => config(0),
     check: (s, runs) => (runs.some((r) => r.kind === "task") && "a Thread started") || (!/budget/i.test(s.result ?? "") && "the reply does not mention the budget"),
   },
 ].filter((c) => !only.length || only.includes(c.name));
