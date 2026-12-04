@@ -630,6 +630,7 @@ async function mcp(req: Request): Promise<Response> {
 
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const prsCheckedAt = new Map<string, number>();
+const STACKED = "merged into a branch other than main";
 
 /**
  * Runs gh and answers with its trimmed output, or undefined when it fails three times: GitHub's API
@@ -650,8 +651,9 @@ async function gh(...args: string[]): Promise<string | undefined> {
 /**
  * Each task in review whose latest Thread report names PRs, at most once a minute: when all of them
  * are merged into main, by Loom or by the owner's hand, the merge is recorded, and the task is done unless an
- * exit criterion is open; one closed unmerged asks the owner. A PR the timeline already records as
- * merged is not seen again, so neither a restart nor a reopened task records the same merge twice.
+ * exit criterion is open; one merged into a stacked branch, or closed unmerged, asks the owner once.
+ * A PR the timeline already records as merged is not seen again, so neither a restart nor a reopened
+ * task records the same merge twice; a task asked about a stacked merge waits for its next report.
  */
 async function seeMerges() {
   for (const slug of store.listProjectSlugs()) {
@@ -663,16 +665,22 @@ async function seeMerges() {
       const recorded = log.filter((e) => e.by === "loom" && e.type === "comment" && e.body.startsWith("Merged")).flatMap((e) => e.body.match(PR_URL) ?? []);
       const prs = [...new Set(report?.body.match(PR_URL) ?? [])].filter((pr) => !recorded.includes(pr));
       if (!prs.length) continue;
+      // A merged PR never changes its base, so after the stacked-merge question gh has nothing new to say.
+      const asked = log.filter((e) => e.by === "loom" && e.type === "question" && e.time > report!.time);
+      if (asked.some((e) => e.body.includes(STACKED))) continue;
       prsCheckedAt.set(key, Date.now());
       // A PR merged into a stacked branch is not on main yet, so it counts as not merged.
       const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state,baseRefName", "-q", '.state + " " + .baseRefName')));
       const closed = prs.filter((_, i) => states[i]?.startsWith("CLOSED "));
-      if (states.every((s) => s === "MERGED main")) {
+      const stacked = prs.filter((_, i) => states[i]?.startsWith("MERGED ") && states[i] !== "MERGED main");
+      if (stacked.length)
+        store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${stacked.join(", ")} ${STACKED}, so Loom will not see its work reach main. Say how this task should end.` });
+      else if (states.every((s) => s === "MERGED main")) {
         const exit = store.countChecklist(store.extractSection(t.body, "Exit criteria"));
         const open = exit.total - exit.checked;
         store.patchTask(slug, t.id, { status: open ? "review" : "done", comment: `Merged: ${prs.join(", ")}${open ? `. ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
         if (slug === LOOM_PROJECT) restartAfter = key;
-      } else if (closed.length && !log.some((e) => e.type === "question" && e.by === "loom" && e.time > report!.time))
+      } else if (closed.length && !asked.length)
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${closed.join(", ")} was closed without merging. Reopen it, or say how this task should end.` });
     }
   }
