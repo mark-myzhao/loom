@@ -31,9 +31,9 @@ while read -r line; do
 done
 `);
 chmodSync(fakeClaude, 0o755);
-// A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PR 4 merged into a
-// stacked branch, any other open. For the merge
-// rule, PR 11's checks are red, 12 conflicts, 13 changes a protected file, 14 an ADR already on main,
+// A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
+// into a stacked branch, any other open. For the merge rule, PR 11's checks are red, 12 conflicts,
+// 13 changes a protected file, 14 an ADR already on main,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
 // green, clean, adds an ADR and merges.
 const ghLog = join(data, "gh.log");
@@ -44,7 +44,7 @@ printf '%s\\n' "$*" >> "${ghLog}"
 case "$*" in
   "pr view "*/pull/1" --json state,baseRefName"*) echo MERGED main;;
   "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main;;
-  "pr view "*/pull/4" --json state,baseRefName"*) echo MERGED t-001-stack;;
+  "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*" --json state,baseRefName"*) echo OPEN main;;
   "pr checks "*/pull/11) exit 1;;
@@ -522,8 +522,28 @@ test("T-042: a PR merged into a stacked branch leaves its task's status as it wa
   for (const id of ids) {
     const { task, timeline } = await call("GET", `/projects/${p.slug}/tasks/${id}`);
     expect(task.status).toBe("review");
-    expect(timeline.at(-1).body).toStartWith("## Thread report");
+    expect(timeline.filter((e: any) => e.body?.startsWith("Merged"))).toHaveLength(0);
   }
+});
+
+test("T-048: a PR merged into a stacked branch asks the owner once, and gh is not asked about it again", async () => {
+  const p = await call("POST", "/projects", { name: "Stacked once" });
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 5", status: "review" });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/5.\n`);
+  const questions = async () => (await call("GET", `/projects/${p.slug}/tasks/${t.id}`)).timeline.filter((e: any) => e.by === "loom" && e.type === "question");
+  const asked = () => readFileSync(ghLog, "utf8").split("\n").filter((l) => l.includes("pull/5 --json state")).length;
+  await call("GET", "/state");
+  for (let i = 0; i < 100 && !(await questions()).length; i++) await Bun.sleep(50);
+  expect(asked()).toBe(1);
+  // A restart forgets the once-a-minute throttle, so only the question keeps gh from being asked again.
+  await stop();
+  await start();
+  await call("GET", "/state");
+  await Bun.sleep(300);
+  expect(asked()).toBe(1);
+  const qs = await questions();
+  expect(qs).toHaveLength(1);
+  expect(qs[0].body).toBe("https://github.com/o/r/pull/5 merged into a branch other than main, so Loom will not see its work reach main. Say how this task should end.");
 });
 
 /**
