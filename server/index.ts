@@ -700,9 +700,14 @@ async function mergeOnApprove(m: RunMeta) {
   const log = store.readTimeline(slug, id);
   if (log.findLast((e) => e.type === "review" && e.by === reviewer)?.detail === "changes") return;
   const url = log.flatMap((e) => (e.type === "comment" && e.body.match(PR_URL)) || []).find((u) => u.endsWith(`/pull/${n}`));
+  // The head as the review ends, read before the merge rule waits up to 30 minutes for CI, so a
+  // commit pushed during that wait makes the merge fail instead of merging unreviewed.
+  const reviewed = url && (await gh("pr", "view", url, "--json", "headRefOid", "-q", ".headRefOid"));
   // A check that errors (gh missing, output not JSON) refuses, so the owner hears of it.
   const why = (await mergeRefusal(log, reviewer, m.createdAt, url, gh).catch((e) => `one of its checks errored (${(e as Error).message})`))
-    ?? ((await gh("pr", "merge", url!, "--squash", "--delete-branch")) === undefined ? "gh pr merge failed" : undefined);
+    ?? (!reviewed ? "gh could not read its head" : undefined)
+    ?? ((await gh("pr", "merge", url!, "--squash", "--delete-branch", "--match-head-commit", reviewed!)) === undefined
+      ? "gh pr merge failed, or its head moved since the review" : undefined);
   if (why) {
     store.patchTask(slug, id, { status: "review" }, "loom");
     // The question names the head the owner is shown; their "merge #n" merges only that head.
@@ -766,6 +771,8 @@ let failedMain: string | undefined;
 let failedRestart: string | undefined;
 /** A check of origin/main is under way. */
 let restarting = false;
+/** Merge rules still running, some waiting for CI: a restart now would drop an approved PR unmerged. */
+let merging = 0;
 /** Set by the LaunchAgent scripts/launchd.sh writes: only then does an exit start Loom again, on the new code. */
 const SUPERVISED = !!process.env.LOOM_SUPERVISOR;
 
@@ -814,7 +821,7 @@ async function bootCheck(): Promise<string | undefined> {
  */
 async function restartOnMain() {
   // The tick and every run's end both call this; one check at a time, or a main that fails asks twice.
-  if (restarting || hasLiveRuns() || !existsSync(join(CHECKOUT, ".git"))) return;
+  if (restarting || hasLiveRuns() || merging || !existsSync(join(CHECKOUT, ".git"))) return;
   restarting = true;
   try {
     // Async with a limit: the tick fetches every minute, and a slow network must not stall the server.
@@ -828,7 +835,7 @@ async function restartOnMain() {
     const onMain = git("symbolic-ref", "--short", "HEAD") === "main";
     const failed = onMain ? await bootCheck() : `cannot be run: the checkout at ${CHECKOUT} is not on main`;
     // A run that started during the check would die with this server: try again once it ends.
-    if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
+    if (!failed && (hasLiveRuns() || merging)) return void (restartAfter = `${slug}/${id}`);
     // Unsupervised, an exit would stop Loom for good: keep the old code running and ask instead.
     const why = failed ?? (git("merge", "--ff-only", "origin/main") === undefined ? `booted, but the checkout at ${CHECKOUT} cannot fast-forward to it`
       : SUPERVISED ? undefined : "is checked out, but no launchd service starts Loom again after it exits (scripts/launchd.sh install adds one)");
@@ -1162,7 +1169,8 @@ initRuns(notify, {
   started: runStarted,
   finished: (m, lines) => {
     runFinished(m, lines);
-    void mergeOnApprove(m).then(restartOnMain).catch((e) => console.error("merge rule:", (e as Error).message));
+    merging++;
+    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch((e) => console.error("merge rule:", (e as Error).message));
     if (m.kind === "task" || m.kind === "shuttle") wakeShuttle();
   },
 });

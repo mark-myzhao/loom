@@ -66,7 +66,7 @@ test("T-014: settings Loom no longer uses drop out of config.json and state.json
   }
 });
 
-const green = async (...args: string[]) => (args[1] === "view" ? JSON.stringify({ mergeable: "MERGEABLE", files: [] }) : "");
+const green = async (...args: string[]) => (args[1] === "view" ? JSON.stringify({ mergeable: "MERGEABLE", files: [] }) : args[1] === "checks" ? "pass\nskipping" : "");
 const url = "https://github.com/o/r/pull/7";
 const at = (ms: number) => new Date(Date.parse("2026-11-28T22:54:00.000Z") + ms).toISOString();
 const ev = (time: string, by: string, type: string, detail = "", body = ""): TimelineEvent => ({ time, by, type, detail, body }) as TimelineEvent;
@@ -83,8 +83,8 @@ test("T-032: the merge rule counts only an approve the review run wrote strictly
 
 test("T-032: a check that fails or answers nonsense never lets a PR merge", async () => {
   const log = [ev(at(-60_000), "T-1.1", "comment", "", `Opened ${url}.`), ev(at(1), "T-1.2", "review", "approve")];
-  // gh answers undefined when it exits non-zero; `pr checks` has only its exit code to say.
-  const failures = { checks: [undefined, "throw"], view: [undefined, "", "not json", "{}", '{"mergeable":"UNKNOWN"}', "throw"] };
+  // gh answers undefined when it exits non-zero; `pr checks --json` says a bucket per check.
+  const failures = { checks: ["fail", "pass\nfail", "pending\ncancel", "throw"], view: [undefined, "", "not json", "{}", '{"mergeable":"UNKNOWN"}', "throw"] };
   for (let i = 0; i < 40; i++) {
     const broken = pick(["checks", "view"] as const);
     const answer = pick(failures[broken]);
@@ -94,7 +94,21 @@ test("T-032: a check that fails or answers nonsense never lets a PR merge", asyn
       return answer;
     };
     // The server turns a check that throws into a refusal; either way the PR does not merge.
-    expect(await mergeRefusal(log, "T-1.2", at(0), url, gh).catch(() => "threw")).toBeString();
+    expect(await mergeRefusal(log, "T-1.2", at(0), url, gh, 0).catch(() => "threw")).toBeString();
+  }
+});
+
+test("T-052: CI still running or GitHub not answering is waited out, and only a failed check refuses", async () => {
+  const log = [ev(at(-60_000), "T-1.1", "comment", "", `Opened ${url}.`), ev(at(1), "T-1.2", "review", "approve")];
+  for (let i = 0; i < 40; i++) {
+    // What `gh pr checks` answers at each poll: pending CI, an outage or no checks yet, then how CI ended.
+    const polls = [...Array.from({ length: rand(40) }, () => pick([undefined, "", "pending", "pass\npending"])), pick(["pass", "pass\nskipping", "fail", "pass\ncancel"])];
+    let n = 0;
+    const gh = async (...args: string[]) => (args[1] === "checks" ? polls[Math.min(n++, polls.length - 1)] : green(...args));
+    const why = await mergeRefusal(log, "T-1.2", at(0), url, gh, 0);
+    const end = polls.at(-1)!;
+    if (/fail|cancel/.test(end)) expect(why).toStartWith(polls.length > 31 ? "its checks did not pass" : "its checks failed");
+    else expect(why).toBe(polls.length > 31 ? "its checks did not pass within 30 minutes (still running, or gh could not read them)" : undefined);
   }
 });
 

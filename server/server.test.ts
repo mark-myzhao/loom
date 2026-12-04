@@ -35,9 +35,11 @@ chmodSync(fakeClaude, 0o755);
 // into a stacked branch, any other open. For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
-// green, clean, adds an ADR and merges. Every PR's head is HEAD; a merge pinned to another head fails.
+// green, clean, adds an ADR and merges. Every PR's head is HEAD, but 21's moves to MOVED after its
+// first read, so its merge fails; a merge not pinned to HEAD fails.
 const ghLog = join(data, "gh.log");
 const HEAD = "a".repeat(40);
+const MOVED = "b".repeat(40);
 const files = (path: string, changeType: string) => JSON.stringify({ mergeable: "MERGEABLE", files: [{ path, changeType }] });
 mkdirSync(join(data, "bin"));
 writeFileSync(join(data, "bin", "gh"), `#!/bin/sh
@@ -48,17 +50,19 @@ case "$*" in
   "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*" --json state,baseRefName"*) echo OPEN main;;
-  "pr checks "*/pull/11) exit 1;;
-  "pr checks "*/pull/20) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; };;
-  "pr checks "*) exit 0;;
+  "pr checks "*/pull/11" "*) echo fail;;
+  "pr checks "*/pull/20" "*) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; }; echo pass;;
+  "pr checks "*) echo pass;;
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
   "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/3[12]" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
   "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
   "pr view "*/pull/19" --json mergeable,files") echo 'not json';;
   "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
+  "pr view "*/pull/21" --json headRefOid -q .headRefOid") [ -e "${ghLog}.21" ] && echo ${MOVED} || { touch "${ghLog}.21"; echo ${HEAD}; };;
   "pr view "*" --json headRefOid -q .headRefOid") echo ${HEAD};;
+  "pr merge "*/pull/21" "*) exit 1;;
   "pr merge "*/pull/32" --squash --delete-branch --match-head-commit ${HEAD}") sleep 1;;
-  "pr merge "*" --squash --delete-branch"|"pr merge "*" --squash --delete-branch --match-head-commit ${HEAD}") exit 0;;
+  "pr merge "*" --squash --delete-branch --match-head-commit ${HEAD}") exit 0;;
   *) exit 1;;
 esac
 `);
@@ -575,7 +579,7 @@ test("the merge rule refuses a PR, with one question, unless a fresh review run 
   const refusals: [number, { sameThread?: boolean; early?: boolean }, string][] = [
     [10, { sameThread: true }, "the review run is the run that built it"],
     [10, { early: true }, "the review run wrote no approve"],
-    [11, {}, "its checks are not green"],
+    [11, {}, "its checks failed"],
     [12, {}, "it does not merge cleanly"],
     [13, {}, "it changes protected paths: server/permissions.ts"],
     [14, {}, "it changes protected paths: docs/adr/0001-first.md"],
@@ -596,6 +600,17 @@ test("T-049: an approved PR whose checks passed is merged though gh failed once 
   const { id, wrote, task } = await review(20);
   expect(wrote.map((e: any) => e.body)).toEqual([`Merged https://github.com/o/r/pull/20 on ${id}.1's approve.`]);
   expect(task.status).toBe("done");
+}, 30_000);
+
+test("T-052: the merge on approve is pinned to the head as the review ended, so a commit pushed during the CI wait is refused", async () => {
+  const merges = () => readFileSync(ghLog, "utf8").split("\n").filter((l) => l.startsWith("pr merge"));
+  const ok = await review(22);
+  expect(ok.wrote.map((e: any) => e.body)).toEqual([`Merged https://github.com/o/r/pull/22 on ${ok.id}.1's approve.`]);
+  expect(merges()).toContain(`pr merge https://github.com/o/r/pull/22 --squash --delete-branch --match-head-commit ${HEAD}`);
+  const { wrote } = await review(21);
+  expect(merges()).toContain(`pr merge https://github.com/o/r/pull/21 --squash --delete-branch --match-head-commit ${HEAD}`);
+  expect(wrote.map((e: any) => e.body)).toEqual([
+    `Loom did not merge https://github.com/o/r/pull/21: gh pr merge failed, or its head moved since the review. Say "merge #21" and Loom merges it at ${MOVED}, or say what to change.`]);
 }, 30_000);
 
 test("T-050: the owner's \"merge #n\" merges a PR Loom refused; an agent's same words, or a PR Loom never refused, merge nothing", async () => {

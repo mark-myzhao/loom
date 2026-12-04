@@ -137,11 +137,11 @@ const ADR = /^docs\/adr\/\d{4}-.+\.md$/;
 /**
  * The merge rule (ADR 0038), here so that a change to it is a protected path: why Loom must not merge
  * the PR a review run ended on, or undefined when it may. `log` is the task's timeline; `gh` runs gh
- * and answers with its output, or undefined when it fails.
+ * and answers with its output, or undefined when it fails; `pollMs` is the wait between 30 reads of pending CI.
  */
 export async function mergeRefusal(
   log: TimelineEvent[], reviewer: string, startedAt: string, url: string | undefined,
-  gh: (...args: string[]) => Promise<string | undefined>,
+  gh: (...args: string[]) => Promise<string | undefined>, pollMs = 60_000,
 ): Promise<string | undefined> {
   // Strictly after the run's start: an approve in the same millisecond was written before it.
   if (!log.some((e) => e.type === "review" && e.detail === "approve" && e.by === reviewer && e.time > startedAt))
@@ -149,7 +149,15 @@ export async function mergeRefusal(
   if (!url) return "no Thread report names the PR by its URL";
   const builder = log.find((e) => e.type === "comment" && /^T-\d+\.\d+$/.test(e.by) && e.body.includes(url))?.by;
   if (builder === reviewer) return "the review run is the run that built it";
-  if ((await gh("pr", "checks", url)) === undefined) return "its checks are not green";
+  // CI still running, or GitHub not answering, is waited out for half an hour (ADR 0049): only a check
+  // that failed refuses at once. `--json` exits 0 whatever the checks say, so the buckets decide.
+  for (let poll = 0; ; poll++) {
+    const buckets = await gh("pr", "checks", url, "--json", "bucket", "-q", ".[].bucket");
+    if (/fail|cancel/.test(buckets ?? "")) return "its checks failed";
+    if (buckets && !buckets.includes("pending")) break;
+    if (poll === 30) return "its checks did not pass within 30 minutes (still running, or gh could not read them)";
+    await Bun.sleep(pollMs);
+  }
   const pr = JSON.parse((await gh("pr", "view", url, "--json", "mergeable,files")) ?? "{}");
   if (pr.mergeable !== "MERGEABLE") return "it does not merge cleanly";
   const touched = (pr.files ?? []).filter((f: { path: string; changeType: string }) =>
