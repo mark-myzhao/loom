@@ -33,7 +33,7 @@ done
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
 // into a stacked branch, any other open. For the merge rule, PR 11's checks are red, 12 conflicts,
-// 13 and 31 change a protected file, 14 an ADR already on main,
+// 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
 // green, clean, adds an ADR and merges. Every PR's head is HEAD; a merge pinned to another head fails.
 const ghLog = join(data, "gh.log");
@@ -52,11 +52,12 @@ case "$*" in
   "pr checks "*/pull/20) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; };;
   "pr checks "*) exit 0;;
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
-  "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/31" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
+  "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/3[12]" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
   "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
   "pr view "*/pull/19" --json mergeable,files") echo 'not json';;
   "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
   "pr view "*" --json headRefOid -q .headRefOid") echo ${HEAD};;
+  "pr merge "*/pull/32" --squash --delete-branch --match-head-commit ${HEAD}") sleep 1;;
   "pr merge "*" --squash --delete-branch"|"pr merge "*" --squash --delete-branch --match-head-commit ${HEAD}") exit 0;;
   *) exit 1;;
 esac
@@ -623,6 +624,31 @@ test("T-050: the owner's \"merge #n\" merges a PR Loom refused; an agent's same 
   await call("POST", `/projects/loom/tasks/${id}/note`, { text: "merge #31" }, token);
   expect(merges().slice(before)).toHaveLength(1);
   expect((await detail()).timeline).toContainEqual(expect.objectContaining({ by: "loom", type: "question", body: "Loom did not merge #31: it has no open refusal of that PR." }));
+}, 30_000);
+
+test("T-053: a \"merge #n\" while the Shuttle is busy merges nothing and says so; one merged as a turn starts says so, and a resend keeps it for the Shuttle", async () => {
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await review(32);
+  const merges = () => readFileSync(ghLog, "utf8").split("\n").filter((l) => l.startsWith("pr merge") && l.includes("pull/32"));
+  const busy = await call("POST", "/shuttle", { text: "SLOW busy" });
+  await until(busy.id, "running");
+  expect((await call("POST", "/shuttle", { text: "merge #32" }, token)).error).toBe("the Shuttle is still answering, so Loom did nothing with your message");
+  expect(merges()).toHaveLength(0);
+  await until(busy.id, "done");
+
+  // gh takes a second to merge #32, and an agent's message starts a turn meanwhile.
+  const word = call("POST", "/shuttle", { text: "merge #32" }, token);
+  await Bun.sleep(300);
+  const turn = await call("POST", "/shuttle", { text: "SLOW meanwhile" });
+  const merged = "Loom merged https://github.com/o/r/pull/32 on the owner's word.";
+  expect((await word).error).toBe(`the Shuttle is still answering; it hears on its next turn: ${merged}`);
+  expect(merges()).toHaveLength(1);
+  await until(turn.id, "done");
+
+  await until((await call("POST", "/shuttle", { text: "merge #32" }, token)).id, "done");
+  const last = readFileSync(sent, "utf8").trim().split("\n").at(-1)!;
+  expect(last).toContain(merged);
+  expect(last).toContain("Loom did not merge #32: it has no open refusal of that PR.");
 }, 30_000);
 
 /** Commits a server/index.ts to the scratch origin's main from a second clone. */
