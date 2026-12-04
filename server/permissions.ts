@@ -96,6 +96,9 @@ export function loomThreadPermissions(appRoot: string, data: string) {
   // `git -C <path>` only for the read commands and the two folders' exact paths, so git writes still
   // run only in the worktree; a wildcard path could swallow the subcommand and let a write through.
   const gitReadsIn = [appRoot, data].flatMap((r) => GIT_READ.map((c) => c.replace("git", `git -C ${r}`)));
+  // config.json holds the charter and the run permissions, which only the owner sets (ADR 0050). An Edit
+  // deny rule also keeps the sandbox's commands from writing the file.
+  const config = join(data, "config.json");
   return {
     permissionMode: "dontAsk",
     // An Edit rule covers Write too; "//" marks an absolute path.
@@ -105,6 +108,7 @@ export function loomThreadPermissions(appRoot: string, data: string) {
       // Exact, not a prefix: any other printenv would copy a token in Loom's environment into the transcript.
       "Bash(printenv TMPDIR)"],
     settings: {
+      permissions: { deny: [`Edit(/${config})`] },
       sandbox: {
         enabled: true,
         failIfUnavailable: true,

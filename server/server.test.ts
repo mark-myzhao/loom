@@ -256,6 +256,7 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
     `git -C ${app} commit`, `git -C ${app} push`, `git -C ${data} add`, "git -C /tmp log"])
     expect(spec.allowedTools.some((r: string) => r.startsWith("Bash(") && left.startsWith(r.slice(5, -3)))).toBe(false);
   expect(spec.settings).toEqual({
+    permissions: { deny: [`Edit(/${join(data, "config.json")})`] },
     sandbox: {
       enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false,
       enableWeakerNetworkIsolation: true,
@@ -389,9 +390,15 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
 
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 0, threads: 1 } }, token);
   expect(await start(p.slug, b.id)).toContain("over the charter's budget: $0.00 of $0 spent today");
+  // T-058: Settings shows today's charter spend, and only the owner's request changes the charter.
+  await until(started.split("run ")[1]!, "done");
+  const run = await call("GET", `/runs/${started.split("run ")[1]}`);
+  expect((await call("GET", "/state")).charterSpent).toBe(run.costUsd);
+  expect((await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 8 } })).error).toBeDefined();
+  expect((await call("GET", "/state")).config.charter).toEqual({ project: p.slug, dailyUsd: 0, threads: 1 });
+  expect((await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: -1, threads: 1 } }, token)).error).toBeDefined();
   await call("PUT", "/config", { charter: null }, token);
   await until(shuttle.id, "done");
-  await until(started.split("run ")[1]!, "done");
 }, 30_000);
 
 test("the charter's retro may run bun run usage and telemetry, and its end starts the Shuttle's daily turn", async () => {

@@ -227,6 +227,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const set = (patch: Partial<Config>) => setC({ ...c, ...patch });
   const reader = (patch: Partial<Config["reader"]>) => set({ reader: { ...c.reader, ...patch } });
   const agent = (patch: Partial<Config["agent"]>) => set({ agent: { ...c.agent, ...patch } });
+  const charter = (patch: Partial<NonNullable<Config["charter"]>>) => set({ charter: { ...c.charter!, ...patch } });
   const save = async () => {
     if (await act(() => api("PUT", "/config", c))) {
       toast("Settings saved.");
@@ -253,8 +254,14 @@ export function Settings({ onClose }: { onClose: () => void }) {
         {c.charter && (
           <>
             <h3 className="label">Charter</h3>
+            <label>Daily budget, USD <small>{money(snap.charterSpent)} spent today on {c.charter.project}. At the budget the Shuttle starts no more Threads today; you still can.</small>
+              <input type="number" min={0} step={1} value={c.charter.dailyUsd} onChange={(e) => charter({ dailyUsd: Number(e.target.value) })} />
+            </label>
+            <label>Threads at once <small>The Shuttle starts no more while this many charter Threads are live.</small>
+              <input type="number" min={0} step={1} value={c.charter.threads} onChange={(e) => charter({ threads: Number(e.target.value) })} />
+            </label>
             <label>Daily retro <small>Its end starts the Shuttle's daily turn on {c.charter.project}: triage and the digest.</small>
-              <select value={c.charter.retro ?? ""} onChange={(e) => set({ charter: { ...c.charter!, retro: e.target.value || undefined } })}>
+              <select value={c.charter.retro ?? ""} onChange={(e) => charter({ retro: e.target.value || undefined })}>
                 <option value="">None</option>
                 {snap.automations.filter((a) => a.kind === "claude").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>

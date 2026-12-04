@@ -529,7 +529,7 @@ function shuttleMayStart(slug: string, taskId: string): boolean {
   if (charter?.project === slug) {
     if (failedRestart) bad(`the charter's starts stop until Loom restarts: the merge for ${failedRestart} did not boot`, 403);
     const runs = listRuns().filter((r) => r.charter);
-    const spent = runs.filter((r) => store.today(new Date(r.createdAt)) === store.today()).reduce((n, r) => n + r.costUsd, 0);
+    const spent = charterSpentToday(runs);
     if (spent >= charter.dailyUsd)
       bad(`over the charter's budget: $${spent.toFixed(2)} of $${charter.dailyUsd} spent today; only the owner can start more today`, 403);
     if (runs.filter((r) => r.status === "queued" || r.status === "running").length >= charter.threads)
@@ -545,6 +545,10 @@ function shuttleMayStart(slug: string, taskId: string): boolean {
     bad("woken, the Shuttle starts only a Thread the owner approved to follow one that ended", 403);
   return false;
 }
+
+/** Today's cost of the runs started under the charter: what the budget is checked against, and what Settings shows. */
+const charterSpentToday = (runs = listRuns().filter((r) => r.charter)) =>
+  runs.filter((r) => store.today(new Date(r.createdAt)) === store.today()).reduce((n, r) => n + r.costUsd, 0);
 
 // ---------- the Shuttle's Loom tools (ADR 0031) ----------
 
@@ -912,6 +916,7 @@ function snapshot(): Snapshot {
     cliModel,
     cliEffort,
     config: store.loadConfig(),
+    charterSpent: charterSpentToday(),
     automations: store.listAutomations(),
     lastBackupPush: store.loadState().lastBackupPush,
     shuttle: getRun(store.loadState().shuttle ?? ""),
