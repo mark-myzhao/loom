@@ -48,9 +48,9 @@ case "$*" in
   "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*" --json state,baseRefName"*) echo OPEN main;;
-  "pr checks "*/pull/11) exit 1;;
-  "pr checks "*/pull/20) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; };;
-  "pr checks "*) exit 0;;
+  "pr checks "*/pull/11" "*) echo fail;;
+  "pr checks "*/pull/20" "*) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; }; echo pass;;
+  "pr checks "*) echo pass;;
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
   "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/3[12]" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
   "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
@@ -574,7 +574,7 @@ test("the merge rule refuses a PR, with one question, unless a fresh review run 
   const refusals: [number, { sameThread?: boolean; early?: boolean }, string][] = [
     [10, { sameThread: true }, "the review run is the run that built it"],
     [10, { early: true }, "the review run wrote no approve"],
-    [11, {}, "its checks are not green"],
+    [11, {}, "its checks failed"],
     [12, {}, "it does not merge cleanly"],
     [13, {}, "it changes protected paths: server/permissions.ts"],
     [14, {}, "it changes protected paths: docs/adr/0001-first.md"],

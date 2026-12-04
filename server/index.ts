@@ -764,6 +764,8 @@ let failedMain: string | undefined;
 let failedRestart: string | undefined;
 /** A check of origin/main is under way. */
 let restarting = false;
+/** Merge rules still running, some waiting for CI: a restart now would drop an approved PR unmerged. */
+let merging = 0;
 /** Set by the LaunchAgent scripts/launchd.sh writes: only then does an exit start Loom again, on the new code. */
 const SUPERVISED = !!process.env.LOOM_SUPERVISOR;
 
@@ -812,7 +814,7 @@ async function bootCheck(): Promise<string | undefined> {
  */
 async function restartOnMain() {
   // The tick and every run's end both call this; one check at a time, or a main that fails asks twice.
-  if (restarting || hasLiveRuns() || !existsSync(join(CHECKOUT, ".git"))) return;
+  if (restarting || hasLiveRuns() || merging || !existsSync(join(CHECKOUT, ".git"))) return;
   restarting = true;
   try {
     // Async with a limit: the tick fetches every minute, and a slow network must not stall the server.
@@ -826,7 +828,7 @@ async function restartOnMain() {
     const onMain = git("symbolic-ref", "--short", "HEAD") === "main";
     const failed = onMain ? await bootCheck() : `cannot be run: the checkout at ${CHECKOUT} is not on main`;
     // A run that started during the check would die with this server: try again once it ends.
-    if (!failed && hasLiveRuns()) return void (restartAfter = `${slug}/${id}`);
+    if (!failed && (hasLiveRuns() || merging)) return void (restartAfter = `${slug}/${id}`);
     // Unsupervised, an exit would stop Loom for good: keep the old code running and ask instead.
     const why = failed ?? (git("merge", "--ff-only", "origin/main") === undefined ? `booted, but the checkout at ${CHECKOUT} cannot fast-forward to it`
       : SUPERVISED ? undefined : "is checked out, but no launchd service starts Loom again after it exits (scripts/launchd.sh install adds one)");
@@ -1160,7 +1162,8 @@ initRuns(notify, {
   started: runStarted,
   finished: (m, lines) => {
     runFinished(m, lines);
-    void mergeOnApprove(m).then(restartOnMain).catch((e) => console.error("merge rule:", (e as Error).message));
+    merging++;
+    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch((e) => console.error("merge rule:", (e as Error).message));
     if (m.kind === "task" || m.kind === "shuttle") wakeShuttle();
   },
 });
