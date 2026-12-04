@@ -73,7 +73,7 @@ const GIT_READ = ["git status", "git diff", "git log", "git show", "git rev-pars
 /** The safe Bash list: given the sandbox, none of these writes outside the two folders or runs an arbitrary program. */
 const SAFE_BASH = [
   "ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "pwd", "date -u", "sort", "uniq", "mkdir -p",
-  "echo", "which", "file", "du", "cut", "tr", "comm", "cmp", "nl", "basename", "dirname", "realpath", "shasum", "uname", "printenv",
+  "echo", "which", "file", "du", "cut", "tr", "comm", "cmp", "nl", "basename", "dirname", "realpath", "shasum", "uname",
   ...GIT_READ,
   "git add", "git commit", "git switch", "git branch", "git restore", "git mv", "git rm", "git merge --ff-only",
   "git merge origin/main", "git merge --no-edit origin/main", "git rebase origin/main", "git rebase --continue",
@@ -101,7 +101,9 @@ export function loomThreadPermissions(appRoot: string, data: string) {
     // An Edit rule covers Write too; "//" marks an absolute path.
     // Agent: a skill's subagents (code review) run under these same limits.
     allowedTools: [...READ_TOOLS, "Skill", "Agent", ...roots.map((r) => `Edit(/${r}/**)`),
-      ...[...SAFE_BASH, ...gitReadsIn].map((c) => `Bash(${c}:*)`)],
+      ...[...SAFE_BASH, ...gitReadsIn].map((c) => `Bash(${c}:*)`),
+      // Exact, not a prefix: any other printenv would copy a token in Loom's environment into the transcript.
+      "Bash(printenv TMPDIR)"],
     settings: {
       sandbox: {
         enabled: true,

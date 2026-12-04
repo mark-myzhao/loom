@@ -31,7 +31,7 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 
 | Group | Allowed |
 | --- | --- |
-| Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname`, `printenv` |
+| Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname`, and exactly `printenv TMPDIR` (any other `printenv` would copy a token from Loom's environment into the transcript) |
 | Make a folder | `mkdir -p` (sandbox-bound) |
 | git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get`; each also as `git -C <app root>` and `git -C <data folder>` |
 | git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --no-edit origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
@@ -62,7 +62,7 @@ Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, Tool
 | Thread on `loom` | task file, timeline, artifacts, memory | `Edit(//<DATA>/**)`, or the `APP_ROOT` rule when `DATA` lies inside it |
 | Thread on `loom` | worktree files, commits | `Edit(//<APP_ROOT>/**)`, `git add`, `git commit`; the sandbox lets `.git` be written |
 | Thread on `loom` | push, PR, PR comment | `git push -u origin`, `gh pr create`, `gh pr comment`, `gh pr edit`; network to GitHub through the sandbox proxy. The sandbox keeps `.git/config` read-only, so `-u` pushes but cannot record the upstream; later pushes name the branch |
-| Thread on `loom` | PR and comment bodies | the Write tool into `APP_ROOT/.tmp` (gitignored), passed with `--body-file`: the Edit rules refuse `/tmp`, and `dontAsk` refuses a `--body` with backticks it cannot vet. The brief says so |
+| Thread on `loom` | PR and comment bodies | the Write tool into `APP_ROOT/.tmp` (gitignored, shared by every Thread, so the name starts with the Thread's address), passed with `--body-file`: the Edit rules refuse `/tmp`, and `dontAsk` refuses a `--body` with backticks it cannot vet. The brief says so |
 
 ## As built
 

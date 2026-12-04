@@ -245,9 +245,9 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   expect(spec.allowedTools.filter((r: string) => /^(Write|Edit)/.test(r))).toEqual([`Edit(/${app}/**)`, `Edit(/${data}/**)`]);
   for (const rule of ["Read", "WebFetch", "mcp__claude_ai_Claude_Docs__read", "Skill", "Agent", "Bash(git push origin:*)", "Bash(gh pr create:*)",
     "Bash(gh run view:*)", "Bash(git rev-parse:*)", "Bash(git rebase --continue:*)", "Bash(git rebase --skip:*)", "Bash(bun test:*)", "Bash(mkdir -p:*)",
-    "Bash(gh help:*)", "Bash(git push -q -u origin:*)", "Bash(git merge --no-edit origin/main:*)", "Bash(printenv:*)", `Bash(git -C ${app} rev-parse:*)`, `Bash(git -C ${data} log:*)`]) expect(spec.allowedTools).toContain(rule);
+    "Bash(gh help:*)", "Bash(git push -q -u origin:*)", "Bash(git merge --no-edit origin/main:*)", "Bash(printenv TMPDIR)", `Bash(git -C ${app} rev-parse:*)`, `Bash(git -C ${data} log:*)`]) expect(spec.allowedTools).toContain(rule);
   // A rule Bash(<prefix>:*) allows every command that starts with <prefix>.
-  for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash pop", "git push --force", "git remote add",
+  for (const left of ["rm", "sed", "find", "curl", "bun install", "gh pr merge", "gh api", "git stash pop", "git push --force", "git remote add", "printenv", "printenv GH_TOKEN",
     `git -C ${app} commit`, `git -C ${app} push`, `git -C ${data} add`, "git -C /tmp log"])
     expect(spec.allowedTools.some((r: string) => r.startsWith("Bash(") && left.startsWith(r.slice(5, -3)))).toBe(false);
   expect(spec.settings).toEqual({

@@ -196,7 +196,7 @@ ${blocks.join("\n\n")}
     : "";
   // The sandbox and the Edit rules refuse /tmp, and dontAsk refuses a --body it cannot vet (backticks in markdown).
   const scratchRule = p.slug === LOOM_PROJECT
-    ? `\n- Write a PR or comment body with the Write tool to ${join(APP_ROOT, ".tmp")}/<name>.md, which git ignores, and pass it with --body-file; never --body "…", /tmp or an artifact. Leave the file there.`
+    ? `\n- Write a PR or comment body with the Write tool to ${join(APP_ROOT, ".tmp")}/${address}-<name>.md (every Thread shares the folder), which git ignores, and pass it with --body-file; never --body "…", /tmp or an artifact. Leave the file there.`
     : "";
   // A Thread started with the purpose "review PR #n" reviews that PR instead of building (develop/pipeline.md).
   const pr = /^review PR #(\d+)\b/i.exec(i.instructions?.trim() ?? "")?.[1];
