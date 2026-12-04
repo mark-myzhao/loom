@@ -1,7 +1,7 @@
 // Runs the real server on a scratch data directory, with a stand-in for the claude binary.
 
 import { afterAll, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -392,6 +392,89 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
   await call("PUT", "/config", { charter: null }, token);
   await until(shuttle.id, "done");
   await until(started.split("run ")[1]!, "done");
+}, 30_000);
+
+test("T-055: Loom starts a charter Thread's PR review itself, and wakes the Shuttle only for an end that needs it or once all is quiet", async () => {
+  const p = await call("POST", "/projects", { name: "Quiet" });
+  const tasks = `/projects/${p.slug}/tasks`;
+  const [hold, built, asks] = [await call("POST", tasks, { title: "LONGLIMIT hold" }), await call("POST", tasks, { title: "SLOW build" }), await call("POST", tasks, { title: "SLOW ask" })];
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2 } }, token);
+  const delegate = (id: string) => call("POST", `${tasks}/${id}/delegate`, {}, token);
+  const write = (id: string, by: string, type: string, body: string) =>
+    appendFileSync(join(data, "projects", p.slug, "tasks", `${id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${by} | ${type} -->\n${body}\n`);
+  const wakes = () => readdirSync(join(data, "runs")).filter((f) => f.endsWith(".jsonl"))
+    .reduce((n, f) => n + (readFileSync(join(data, "runs", f), "utf8").match(/Loom woke you because these Threads ended/g)?.length ?? 0), 0);
+
+  // A build that reports its PR while another Thread runs: Loom starts the review, and nobody wakes the Shuttle.
+  const held = await delegate(hold.id);
+  await waiting(held.id);
+  const before = wakes();
+  const build = await delegate(built.id);
+  await until(build.id, "running");
+  write(built.id, `${built.id}.1`, "comment", "## Thread report\nOpened https://github.com/o/r/pull/9.");
+  await until(build.id, "done");
+  let review: any;
+  for (let i = 0; i < 100 && !review; i++, await Bun.sleep(50))
+    review = (await call("GET", `${tasks}/${built.id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+  const reviewRun = await call("GET", `/runs/${review.detail.split("run ")[1]}`);
+  expect([reviewRun.purpose, reviewRun.charter]).toEqual(["review PR #9", true]);
+  await until(reviewRun.id, "done");
+  expect((await call("GET", `/runs/${held.id}`)).status).toBe("running");
+  expect(wakes()).toBe(before);
+  // Once no Thread is live, one woken turn hears all three ends.
+  await until(held.id, "done");
+  for (let i = 0; i < 100 && wakes() === before; i++) await Bun.sleep(50);
+  expect(wakes()).toBe(before + 1);
+  await until((await call("GET", "/state")).shuttle.id, "done");
+
+  // A Thread that asks wakes the Shuttle at once, while another Thread still runs.
+  const heldAgain = await delegate(hold.id);
+  await waiting(heldAgain.id);
+  const asking = await delegate(asks.id);
+  await until(asking.id, "running");
+  write(asks.id, `${asks.id}.1`, "question", "Which route?");
+  await until(asking.id, "done");
+  for (let i = 0; i < 100 && wakes() === before + 1; i++) await Bun.sleep(50);
+  expect(wakes()).toBe(before + 2);
+  expect((await call("GET", `/runs/${heldAgain.id}`)).status).toBe("running");
+  await until(heldAgain.id, "done");
+  await Bun.sleep(300);
+  await until((await call("GET", "/state")).shuttle.id, "done");
+  await call("PUT", "/config", { charter: null }, token);
+}, 40_000);
+
+test("T-055: the charter's budget counts the Shuttle's woken turns, and not the ones the owner began", async () => {
+  const p = await call("POST", "/projects", { name: "Budget" });
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Fix it" });
+  // A Shuttle conversation of today: the owner's turn cost $30, and a woken turn $30.
+  const id = `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-zzzz`;
+  const [owned, woke] = [new Date(Date.now() - 2000).toISOString(), new Date(Date.now() - 1000).toISOString()];
+  const usage = (at: string) => ({ at, model: "claude-opus-5-5", input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 30 });
+  await stop();
+  writeFileSync(join(data, "runs", `${id}.json`), JSON.stringify({
+    id, kind: "shuttle", title: "Shuttle", status: "done", createdAt: owned, endedAt: woke, costUsd: 60, turns: 0, spec: { cwd: data }, usage: [usage(owned), usage(woke)],
+  }));
+  writeFileSync(join(data, "runs", `${id}.jsonl`), [
+    { type: "dash_prompt", text: "Loom: x\n---\nwhat needs me?", time: owned },
+    { type: "dash_user", text: "Loom: x\n  - run r ended\n---\n", time: woke },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  await start();
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const startIt = async (dailyUsd: number) => {
+    await call("PUT", "/config", { charter: { project: p.slug, dailyUsd, threads: 2 } }, token);
+    const turn = await call("POST", "/shuttle", { text: "SLOW go" });
+    await until(turn.id, "running");
+    const text = (await tool("thread", { action: "start", project: p.slug, task: t.id, text: "fix it" })).text;
+    await until(turn.id, "done");
+    return text;
+  };
+  expect(await startIt(25)).toContain("over the charter's budget: $30.00 of $25 spent today");
+  const started = await startIt(35);
+  expect(started).toStartWith(`${t.id}.1 started`);
+  await until(started.split("run ")[1]!, "done");
+  await until((await call("GET", "/state")).shuttle.id, "done");
+  await call("PUT", "/config", { charter: null }, token);
 }, 30_000);
 
 test("the charter's retro may run bun run usage and telemetry, and its end starts the Shuttle's daily turn", async () => {
@@ -796,7 +879,7 @@ test("T-046: a session the API overloads carries on once, and still waits out a 
   const id = await say("OVERLOAD now");
   expect((await call("GET", `/runs/${id}`)).status).toBe("done");
   const log = readFileSync(sent, "utf8");
-  expect(log.indexOf("The usage limit has reset; carry on")).toBeGreaterThan(log.indexOf("The API was overloaded; carry on from where you stopped."));
+  expect(log.lastIndexOf("The usage limit has reset; carry on")).toBeGreaterThan(log.lastIndexOf("The API was overloaded; carry on from where you stopped."));
 });
 
 test("T-019: a session the usage limit stops carries on once after the reset, in the same run", async () => {
