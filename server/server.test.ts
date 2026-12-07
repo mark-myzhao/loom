@@ -215,6 +215,19 @@ test("a pin is one line of the document's metadata, counted on the project, and 
   expect(project).toMatchObject({ artifacts: 2, memory: 0 });
 });
 
+test("T-061: a pin made from the dashboard is in the file and in the list the project page reads, and unpinning takes both away", async () => {
+  const { slug } = await call("POST", "/projects", { name: "Pin at hand" });
+  const a = await call("POST", `/projects/${slug}/artifacts`, { title: "Runbook" });
+  const file = join(data, "projects", slug, "artifacts", a.name);
+  const listed = async () => (await call("GET", `/projects/${slug}/artifacts`)).find((x: any) => x.name === a.name);
+  await call("PATCH", `/projects/${slug}/artifacts/${a.name}`, { pinned: true });
+  expect(readFileSync(file, "utf8")).toMatch(/^---\npinned: true\n/);
+  expect((await listed()).pinned).toBe(true);
+  await call("PATCH", `/projects/${slug}/artifacts/${a.name}`, { pinned: false });
+  expect(readFileSync(file, "utf8")).not.toContain("pinned");
+  expect((await listed()).pinned).toBeUndefined();
+});
+
 test("telemetry logs writes with who made them, runs, and the dashboard's views, outside the snapshots", async () => {
   await call("POST", "/telemetry", { events: [{ ev: "view", tab: "t1", route: "#/usage" }, { ev: "api", path: "/forged" }] });
   await Bun.sleep(100);

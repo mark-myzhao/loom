@@ -70,6 +70,7 @@ export function DocPage({ project: p, name, edit }: { project: ProjectSnapshot; 
             </>
           ) : (
             <>
+              <button aria-pressed={!!data.pinned} title={data.pinned ? "Unpin" : "Keep at hand on the project page"} onClick={async () => (await act(() => api("PATCH", base, { pinned: !data.pinned }))) && reload()}>{data.pinned ? "★ Pinned" : "☆ Pin"}</button>
               {data.kind === "md" && <button onClick={() => go(hashWith("edit", ""))}>Edit source</button>}
               {data.kind === "html" && <a className="button" href={`/api${base}/raw`} target="_blank" rel="noopener noreferrer">Open page</a>}
               <a className="button" href={`/api${base}/raw?view=source`} target="_blank" rel="noopener noreferrer">Raw</a>
