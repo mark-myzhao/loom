@@ -541,17 +541,25 @@ function needsShuttle(r: RunMeta): boolean {
 
 /**
  * On the charter's project, a build or fix-up Thread that ended reporting one PR gets its review from
- * Loom, within the charter's limits, rather than from a Shuttle woken to start it (ADR 0051). A start the
- * charter refuses is left to the Shuttle's next turn, which tries it and tells the owner why.
+ * Loom, within the charter's limits, rather than from a Shuttle woken to start it (ADR 0051). Only its
+ * own PR: open, and on its branch, or the one it fixed up, so a report naming another task's PR starts
+ * no review that could merge it here. A start the charter refuses is left to the Shuttle's next turn.
  */
-function startReview(m: RunMeta) {
+async function startReview(m: RunMeta) {
   if (m.kind !== "task" || m.status !== "done" || !m.project || !m.taskId || /^review PR #/i.test(m.purpose ?? "")) return;
   if (m.project !== store.loadConfig().charter?.project) return;
   const since = store.readTimeline(m.project, m.taskId).filter((e) => e.time >= m.createdAt);
   const prs = new Set(since.findLast((e) => e.type === "comment" && e.by === author(m))?.body.match(PR_URL) ?? []);
   if (prs.size !== 1 || since.some((e) => e.type === "question")) return;
+  const url = [...prs][0]!;
+  const n = url.split("/").pop();
   try {
-    delegate(m.project, m.taskId, { instructions: `review PR #${[...prs][0]!.split("/").pop()}` }, "loom");
+    const pr = JSON.parse((await gh("pr", "view", url, "--json", "state,headRefName")) ?? "{}");
+    // A fix-up's worktree is detached at the PR's head, so its PR is the one its purpose names.
+    const fixed = /^(?:fix up|rebase) PR #(\d+)\b/i.exec(m.purpose ?? "")?.[1];
+    const branch = () => Bun.spawnSync(["git", "branch", "--show-current"], { cwd: m.sessionCwd ?? m.spec.cwd }).stdout.toString().trim();
+    if (pr.state !== "OPEN" || (fixed ? fixed !== n : pr.headRefName !== branch())) return;
+    delegate(m.project, m.taskId, { instructions: `review PR #${n}` }, "loom");
   } catch (e) {
     console.error(`review of ${m.project}/${m.taskId}:`, (e as Error).message);
   }
@@ -1232,8 +1240,8 @@ initRuns(notify, {
     // The Shuttle is woken after the merge rule and a restart, so it hears a refusal, and a restart's own wake-up replaces this one.
     // A failed merge or restart still wakes it.
     const log = (e: unknown) => console.error(`after run ${m.id}:`, (e as Error).message);
-    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch(log).then(() => {
-      startReview(m);
+    // The review starts before the wake-up, so a quiet end sees it live.
+    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch(log).then(() => startReview(m)).then(() => {
       if (m.kind === "task" || m.kind === "shuttle") wakeShuttle();
     }).catch(log);
   },

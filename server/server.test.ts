@@ -34,7 +34,8 @@ done
 `);
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
-// into a stacked branch, any other open. For the merge rule, PR 11's checks are red, 12 conflicts,
+// into a stacked branch, any other open; PR 8's head is the branch "elsewhere", any other's "build".
+// For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
 // green, clean, adds an ADR and merges. Every PR's head is HEAD, but 21's moves to MOVED after its
@@ -51,6 +52,9 @@ case "$*" in
   "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main;;
   "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
+  "pr view "*/pull/1" --json state,headRefName") echo '{"state":"MERGED","headRefName":"build"}';;
+  "pr view "*/pull/8" --json state,headRefName") echo '{"state":"OPEN","headRefName":"elsewhere"}';;
+  "pr view "*" --json state,headRefName") echo '{"state":"OPEN","headRefName":"build"}';;
   "pr view "*" --json state,baseRefName"*) echo OPEN main;;
   "pr checks "*/pull/11" "*) echo fail;;
   "pr checks "*/pull/20" "*) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; }; echo pass;;
@@ -409,29 +413,40 @@ test("T-055: Loom starts a charter Thread's PR review itself, and wakes the Shut
   const [hold, built, asks] = [await call("POST", tasks, { title: "LONGLIMIT hold" }), await call("POST", tasks, { title: "SLOW build" }), await call("POST", tasks, { title: "SLOW ask" })];
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2 } }, token);
-  const delegate = (id: string) => call("POST", `${tasks}/${id}/delegate`, {}, token);
+  // The Threads that report PRs work in a repository on the branch "build".
+  const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
+  Bun.spawnSync(["git", "init", "-q", "-b", "build"], { cwd: repo });
+  const delegate = (id: string, inRepo = false) => call("POST", `${tasks}/${id}/delegate`, inRepo ? { repoPath: repo, worktree: false } : {}, token);
+  const loomStarted = async (id: string) => (await call("GET", `${tasks}/${id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
   const write = (id: string, by: string, type: string, body: string) =>
     appendFileSync(join(data, "projects", p.slug, "tasks", `${id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${by} | ${type} -->\n${body}\n`);
   const wakes = () => readdirSync(join(data, "runs")).filter((f) => f.endsWith(".jsonl"))
     .reduce((n, f) => n + (readFileSync(join(data, "runs", f), "utf8").match(/Loom woke you because these Threads ended/g)?.length ?? 0), 0);
 
   // A build that reports its PR while another Thread runs: Loom starts the review, and nobody wakes the Shuttle.
+  // Two more report a merged PR and an open one on another branch: neither is theirs, so neither gets a review.
   const held = await delegate(hold.id);
   await waiting(held.id);
   const before = wakes();
-  const build = await delegate(built.id);
-  await until(build.id, "running");
-  write(built.id, `${built.id}.1`, "comment", "## Thread report\nOpened https://github.com/o/r/pull/9.");
-  await until(build.id, "done");
+  const reports = [[built, 9], [await call("POST", tasks, { title: "SLOW merged" }), 1], [await call("POST", tasks, { title: "SLOW stray" }), 8]] as const;
+  const runs = await Promise.all(reports.map(([t]) => delegate(t.id, true)));
+  for (const [i, [t, pr]] of reports.entries()) {
+    await until(runs[i].id, "running");
+    write(t.id, `${t.id}.1`, "comment", `## Thread report\nOpened https://github.com/o/r/pull/${pr}.`);
+  }
+  for (const run of runs) await until(run.id, "done");
   let review: any;
-  for (let i = 0; i < 100 && !review; i++, await Bun.sleep(50))
-    review = (await call("GET", `${tasks}/${built.id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+  for (let i = 0; i < 100 && !review; i++, await Bun.sleep(50)) review = await loomStarted(built.id);
   const reviewRun = await call("GET", `/runs/${review.detail.split("run ")[1]}`);
   expect([reviewRun.purpose, reviewRun.charter]).toEqual(["review PR #9", true]);
   await until(reviewRun.id, "done");
+  const looked = (pr: number) => readFileSync(ghLog, "utf8").includes(`/pull/${pr} --json state,headRefName`);
+  for (let i = 0; i < 100 && !(looked(1) && looked(8)); i++) await Bun.sleep(50);
+  await Bun.sleep(200);
+  expect([await loomStarted(reports[1][0].id), await loomStarted(reports[2][0].id)]).toEqual([undefined, undefined]);
   expect((await call("GET", `/runs/${held.id}`)).status).toBe("running");
   expect(wakes()).toBe(before);
-  // Once no Thread is live, one woken turn hears all three ends.
+  // Once no Thread is live, one woken turn hears all the ends.
   await until(held.id, "done");
   for (let i = 0; i < 100 && wakes() === before; i++) await Bun.sleep(50);
   expect(wakes()).toBe(before + 1);
