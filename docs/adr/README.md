@@ -54,6 +54,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0048](0048-the-owners-word-merges-a-pr-loom-refused.md) | The owner's word merges a PR Loom refused | Accepted | Built |
 | [0049](0049-the-merge-rule-waits-for-pending-ci.md) | The merge rule waits for pending CI | Accepted | Built |
 | [0050](0050-the-owner-sets-the-charter-in-settings.md) | The owner sets the charter in Settings, and no agent writes config.json | Accepted | Built |
+| [0051](0051-wake-the-shuttle-only-when-an-end-needs-it.md) | Wake the Shuttle only when a Thread's end needs it | Accepted | Built |
 
 ## Adding one
 

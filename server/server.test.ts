@@ -1,7 +1,7 @@
 // Runs the real server on a scratch data directory, with a stand-in for the claude binary.
 
 import { afterAll, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -34,7 +34,8 @@ done
 `);
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
-// into a stacked branch, any other open. For the merge rule, PR 11's checks are red, 12 conflicts,
+// into a stacked branch, any other open; PR 8's head is the branch "elsewhere", any other's "build".
+// For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
 // green, clean, adds an ADR and merges. Every PR's head is HEAD, but 21's moves to MOVED after its
@@ -51,6 +52,9 @@ case "$*" in
   "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main;;
   "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
+  "pr view "*/pull/1" --json state,headRefName") echo '{"state":"MERGED","headRefName":"build"}';;
+  "pr view "*/pull/8" --json state,headRefName") echo '{"state":"OPEN","headRefName":"elsewhere"}';;
+  "pr view "*" --json state,headRefName") echo '{"state":"OPEN","headRefName":"build"}';;
   "pr view "*" --json state,baseRefName"*) echo OPEN main;;
   "pr checks "*/pull/11" "*) echo fail;;
   "pr checks "*/pull/20" "*) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; }; echo pass;;
@@ -403,6 +407,100 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
   await until(shuttle.id, "done");
 }, 30_000);
 
+test("T-055: Loom starts a charter Thread's PR review itself, and wakes the Shuttle only for an end that needs it or once all is quiet", async () => {
+  const p = await call("POST", "/projects", { name: "Quiet" });
+  const tasks = `/projects/${p.slug}/tasks`;
+  const [hold, built, asks] = [await call("POST", tasks, { title: "LONGLIMIT hold" }), await call("POST", tasks, { title: "SLOW build" }), await call("POST", tasks, { title: "SLOW ask" })];
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2 } }, token);
+  // The Threads that report PRs work in a repository on the branch "build".
+  const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
+  Bun.spawnSync(["git", "init", "-q", "-b", "build"], { cwd: repo });
+  const delegate = (id: string, inRepo = false) => call("POST", `${tasks}/${id}/delegate`, inRepo ? { repoPath: repo, worktree: false } : {}, token);
+  const loomStarted = async (id: string) => (await call("GET", `${tasks}/${id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+  const write = (id: string, by: string, type: string, body: string) =>
+    appendFileSync(join(data, "projects", p.slug, "tasks", `${id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${by} | ${type} -->\n${body}\n`);
+  const wakes = () => readdirSync(join(data, "runs")).filter((f) => f.endsWith(".jsonl"))
+    .reduce((n, f) => n + (readFileSync(join(data, "runs", f), "utf8").match(/Loom woke you because these Threads ended/g)?.length ?? 0), 0);
+
+  // A build that reports its PR while another Thread runs: Loom starts the review, and nobody wakes the Shuttle.
+  // Two more report a merged PR and an open one on another branch: neither is theirs, so neither gets a review.
+  const held = await delegate(hold.id);
+  await waiting(held.id);
+  const before = wakes();
+  const reports = [[built, 9], [await call("POST", tasks, { title: "SLOW merged" }), 1], [await call("POST", tasks, { title: "SLOW stray" }), 8]] as const;
+  const runs = await Promise.all(reports.map(([t]) => delegate(t.id, true)));
+  for (const [i, [t, pr]] of reports.entries()) {
+    await until(runs[i].id, "running");
+    write(t.id, `${t.id}.1`, "comment", `## Thread report\nOpened https://github.com/o/r/pull/${pr}.`);
+  }
+  for (const run of runs) await until(run.id, "done");
+  let review: any;
+  for (let i = 0; i < 100 && !review; i++, await Bun.sleep(50)) review = await loomStarted(built.id);
+  const reviewRun = await call("GET", `/runs/${review.detail.split("run ")[1]}`);
+  expect([reviewRun.purpose, reviewRun.charter]).toEqual(["review PR #9", true]);
+  await until(reviewRun.id, "done");
+  const looked = (pr: number) => readFileSync(ghLog, "utf8").includes(`/pull/${pr} --json state,headRefName`);
+  for (let i = 0; i < 100 && !(looked(1) && looked(8)); i++) await Bun.sleep(50);
+  await Bun.sleep(200);
+  expect([await loomStarted(reports[1][0].id), await loomStarted(reports[2][0].id)]).toEqual([undefined, undefined]);
+  expect((await call("GET", `/runs/${held.id}`)).status).toBe("running");
+  expect(wakes()).toBe(before);
+  // Once no Thread is live, one woken turn hears all the ends.
+  await until(held.id, "done");
+  for (let i = 0; i < 100 && wakes() === before; i++) await Bun.sleep(50);
+  expect(wakes()).toBe(before + 1);
+  await until((await call("GET", "/state")).shuttle.id, "done");
+
+  // A Thread that asks wakes the Shuttle at once, while another Thread still runs.
+  const heldAgain = await delegate(hold.id);
+  await waiting(heldAgain.id);
+  const asking = await delegate(asks.id);
+  await until(asking.id, "running");
+  write(asks.id, `${asks.id}.1`, "question", "Which route?");
+  await until(asking.id, "done");
+  for (let i = 0; i < 100 && wakes() === before + 1; i++) await Bun.sleep(50);
+  expect(wakes()).toBe(before + 2);
+  expect((await call("GET", `/runs/${heldAgain.id}`)).status).toBe("running");
+  await until(heldAgain.id, "done");
+  await Bun.sleep(300);
+  await until((await call("GET", "/state")).shuttle.id, "done");
+  await call("PUT", "/config", { charter: null }, token);
+}, 40_000);
+
+test("T-055: the charter's budget counts the Shuttle's woken turns, and not the ones the owner began", async () => {
+  const p = await call("POST", "/projects", { name: "Budget" });
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Fix it" });
+  // A Shuttle conversation of today: the owner's turn cost $30, and a woken turn $30.
+  const id = `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-zzzz`;
+  const [owned, woke] = [new Date(Date.now() - 2000).toISOString(), new Date(Date.now() - 1000).toISOString()];
+  const usage = (at: string) => ({ at, model: "claude-opus-5-5", input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 30 });
+  await stop();
+  writeFileSync(join(data, "runs", `${id}.json`), JSON.stringify({
+    id, kind: "shuttle", title: "Shuttle", status: "done", createdAt: owned, endedAt: woke, costUsd: 60, turns: 0, spec: { cwd: data }, usage: [usage(owned), usage(woke)],
+  }));
+  writeFileSync(join(data, "runs", `${id}.jsonl`), [
+    { type: "dash_prompt", text: "Loom: x\n---\nwhat needs me?", time: owned },
+    { type: "dash_user", text: "Loom: x\n  - run r ended\n---\n", time: woke },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  await start();
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const startIt = async (dailyUsd: number) => {
+    await call("PUT", "/config", { charter: { project: p.slug, dailyUsd, threads: 2 } }, token);
+    const turn = await call("POST", "/shuttle", { text: "SLOW go" });
+    await until(turn.id, "running");
+    const text = (await tool("thread", { action: "start", project: p.slug, task: t.id, text: "fix it" })).text;
+    await until(turn.id, "done");
+    return text;
+  };
+  expect(await startIt(25)).toContain("over the charter's budget: $30.00 of $25 spent today");
+  const started = await startIt(35);
+  expect(started).toStartWith(`${t.id}.1 started`);
+  await until(started.split("run ")[1]!, "done");
+  await until((await call("GET", "/state")).shuttle.id, "done");
+  await call("PUT", "/config", { charter: null }, token);
+}, 30_000);
+
 test("the charter's retro may run bun run usage and telemetry, and its end starts the Shuttle's daily turn", async () => {
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   const retro = await call("POST", "/automations", { name: "Retro", kind: "claude", run: "Review the runs." }, token);
@@ -658,6 +756,9 @@ test("T-050: the owner's \"merge #n\" merges a PR Loom refused; an agent's same 
 test("T-053: a \"merge #n\" while the Shuttle is busy merges nothing and says so; one merged as a turn starts says so, and a resend keeps it for the Shuttle", async () => {
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   await review(32);
+  // The refusal wakes the Shuttle; let that turn end, so the busy turn below is the test's own.
+  await Bun.sleep(300);
+  await until((await call("GET", "/state")).shuttle.id, "done");
   const merges = () => readFileSync(ghLog, "utf8").split("\n").filter((l) => l.startsWith("pr merge") && l.includes("pull/32"));
   const busy = await call("POST", "/shuttle", { text: "SLOW busy" });
   await until(busy.id, "running");
@@ -809,7 +910,7 @@ test("T-046: a session the API overloads carries on once, and still waits out a 
   const id = await say("OVERLOAD now");
   expect((await call("GET", `/runs/${id}`)).status).toBe("done");
   const log = readFileSync(sent, "utf8");
-  expect(log.indexOf("The usage limit has reset; carry on")).toBeGreaterThan(log.indexOf("The API was overloaded; carry on from where you stopped."));
+  expect(log.lastIndexOf("The usage limit has reset; carry on")).toBeGreaterThan(log.lastIndexOf("The API was overloaded; carry on from where you stopped."));
 });
 
 test("T-019: a session the usage limit stops carries on once after the reset, in the same run", async () => {
