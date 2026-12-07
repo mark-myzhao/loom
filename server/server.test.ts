@@ -34,7 +34,7 @@ done
 `);
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
-// into a stacked branch, any other open; PR 8's head is the branch "elsewhere", any other's "build".
+// into a stacked branch, 33 and 34 open and conflicting with main, any other open and clean; PR 8's head is the branch "elsewhere", any other's "build".
 // For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
@@ -48,14 +48,15 @@ mkdirSync(join(data, "bin"));
 writeFileSync(join(data, "bin", "gh"), `#!/bin/sh
 printf '%s\\n' "$*" >> "${ghLog}"
 case "$*" in
-  "pr view "*/pull/1" --json state,baseRefName"*) echo MERGED main;;
-  "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main;;
-  "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack;;
+  "pr view "*/pull/1" --json state,baseRefName"*) echo MERGED main UNKNOWN;;
+  "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main UNKNOWN;;
+  "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack UNKNOWN;;
+  "pr view "*/pull/3[34]" --json state,baseRefName"*) echo OPEN main CONFLICTING;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*/pull/1" --json state,headRefName") echo '{"state":"MERGED","headRefName":"build"}';;
   "pr view "*/pull/8" --json state,headRefName") echo '{"state":"OPEN","headRefName":"elsewhere"}';;
   "pr view "*" --json state,headRefName") echo '{"state":"OPEN","headRefName":"build"}';;
-  "pr view "*" --json state,baseRefName"*) echo OPEN main;;
+  "pr view "*" --json state,baseRefName"*) echo OPEN main MERGEABLE;;
   "pr checks "*/pull/11" "*) echo fail;;
   "pr checks "*/pull/20" "*) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; }; echo pass;;
   "pr checks "*) echo pass;;
@@ -679,6 +680,43 @@ test("T-048: a PR merged into a stacked branch asks the owner once, and gh is no
   expect(qs).toHaveLength(1);
   expect(qs[0].body).toBe("https://github.com/o/r/pull/5 merged into a branch other than main, so Loom will not see its work reach main. Say how this task should end.");
 });
+
+test("T-063: a charter PR that a merge to main left conflicting gets a rebase Thread, or a question when the charter refuses it or its rebase failed", async () => {
+  const p = await call("POST", "/projects", { name: "Conflicts" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  // A budget above what earlier tests spent today.
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 2 } }, token);
+  const tasks = `/projects/${p.slug}/tasks`;
+  const report =(id: string, by: string, pr: number) =>
+    appendFileSync(join(data, "projects", p.slug, "tasks", `${id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${by} | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/${pr}.\n`);
+  const timeline = async (id: string) => (await call("GET", `${tasks}/${id}`)).timeline;
+  const loomQuestion = async (id: string) => (await timeline(id)).find((e: any) => e.by === "loom" && e.type === "question")?.body;
+
+  const a = await call("POST", tasks, { title: "SLOW build", status: "review" });
+  report(a.id, `${a.id}.0`, 33);
+  await call("GET", "/state");
+  let started: any;
+  for (let i = 0; i < 100 && !started; i++, await Bun.sleep(50)) started = (await timeline(a.id)).find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+  const run = await call("GET", `/runs/${started.detail.split("run ")[1]}`);
+  expect([run.purpose, run.charter]).toEqual(["rebase PR #33", true]);
+  // The rebase reports and still conflicts; another task's conflicting PR meets a spent charter.
+  await until(run.id, "running");
+  report(a.id, `${a.id}.1`, 33);
+  await until(run.id, "done");
+  await call("PATCH", `${tasks}/${a.id}`, { status: "review" }, token);
+  const b = await call("POST", tasks, { title: "Other build", status: "review" });
+  report(b.id, `${b.id}.0`, 34);
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 0, threads: 2 } }, token);
+  // A restart forgets the once-a-minute throttle.
+  await stop();
+  await start();
+  await call("GET", "/state");
+  for (let i = 0; i < 100 && !((await loomQuestion(a.id)) && (await loomQuestion(b.id))); i++) await Bun.sleep(50);
+  expect(await loomQuestion(a.id)).toBe("https://github.com/o/r/pull/33 conflicts with main, and Loom did not start its rebase: its last rebase left it conflicting. Rebase it, or say what to do.");
+  expect(await loomQuestion(b.id)).toStartWith("https://github.com/o/r/pull/34 conflicts with main, and Loom did not start its rebase: over the charter's budget");
+  expect((await timeline(b.id)).some((e: any) => e.detail?.startsWith("started"))).toBe(false);
+  await call("PUT", "/config", { charter: null }, token);
+}, 30_000);
 
 /**
  * A task on Loom whose build Thread reported PR n, reviewed by a Thread that writes approve while it

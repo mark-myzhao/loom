@@ -742,14 +742,28 @@ async function seeMerges() {
       if (asked.some((e) => e.body.includes(STACKED))) continue;
       prsCheckedAt.set(key, Date.now());
       // A PR merged into a stacked branch is not on main yet, so it counts as not merged.
-      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state,baseRefName", "-q", '.state + " " + .baseRefName')));
+      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state,baseRefName,mergeable", "-q", '.state + " " + .baseRefName + " " + .mergeable')));
       const closed = prs.filter((_, i) => states[i]?.startsWith("CLOSED "));
-      const stacked = prs.filter((_, i) => states[i]?.startsWith("MERGED ") && states[i] !== "MERGED main");
+      const stacked = prs.filter((_, i) => states[i]?.startsWith("MERGED ") && !states[i]!.startsWith("MERGED main "));
+      const conflicting = prs.find((_, i) => states[i] === "OPEN main CONFLICTING");
       if (stacked.length)
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${stacked.join(", ")} ${STACKED}, so Loom will not see its work reach main. Say how this task should end.` });
-      else if (states.every((s) => s === "MERGED main")) recordMerge(slug, t.id, `Merged: ${prs.join(", ")}.`);
+      else if (states.every((s) => s?.startsWith("MERGED main "))) recordMerge(slug, t.id, `Merged: ${prs.join(", ")}.`);
       else if (closed.length && !asked.length)
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${closed.join(", ")} was closed without merging. Reopen it, or say how this task should end.` });
+      else if (conflicting && !asked.length && slug === store.loadConfig().charter?.project) {
+        // A merge to main left a charter PR conflicting: Loom starts its rebase before the owner sees it, and
+        // asks instead when the charter refuses the start or this report is the PR's own rebase, so no loop.
+        const n = conflicting.split("/").pop();
+        const rebased = threadsOf(slug, t.id, log).find((th) => th.address === report!.by)?.run.purpose?.startsWith(`rebase PR #${n}`);
+        let why = rebased ? "its last rebase left it conflicting" : undefined;
+        if (!why) try {
+          delegate(slug, t.id, { instructions: `rebase PR #${n}` }, "loom");
+        } catch (e) {
+          why = (e as Error).message;
+        }
+        if (why) store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${conflicting} conflicts with main, and Loom did not start its rebase: ${why}. Rebase it, or say what to do.` });
+      }
     }
   }
 }

@@ -56,6 +56,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0050](0050-the-owner-sets-the-charter-in-settings.md) | The owner sets the charter in Settings, and no agent writes config.json | Accepted | Built |
 | [0051](0051-wake-the-shuttle-only-when-an-end-needs-it.md) | Wake the Shuttle only when a Thread's end needs it | Accepted | Built |
 | [0052](0052-code-older-than-main-merges-nothing.md) | Code older than main merges nothing | Accepted | Built |
+| [0053](0053-loom-rebases-a-charter-pr-that-main-left-conflicting.md) | Loom rebases a charter PR that main left conflicting | Accepted | Built |
 
 ## Adding one
 
