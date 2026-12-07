@@ -258,7 +258,7 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
   // Any caller but the owner is taken for the Shuttle, which starts a Thread only while answering a
   // message in which the owner asked for it (ADR 0027), or, woken, one they approved in advance (ADR 0032),
   // or under the charter (ADR 0036).
-  const charter = by !== "me" && shuttleMayStart(slug, taskId);
+  const charter = by !== "me" && shuttleMayStart(slug, taskId, by === "loom");
   const p = readableProject(slug);
   const tasks = store.listTasks(slug);
   const task = tasks.find((t) => t.id === taskId) ?? bad("no such task", 404);
@@ -506,26 +506,66 @@ let dailyTurn = false;
 let restartedFor: string | undefined;
 
 /**
- * A Thread that ends, fails or asks gives the Shuttle a turn of its own, so its report reaches the
- * owner without them writing first, and so do the charter's retro and a restart on merged code. One
- * that ends mid-turn waits for the turn to finish (ADR 0032).
+ * A Thread's end that needs the Shuttle gives it a turn of its own, and so do the charter's retro and a
+ * restart on merged code. Other ends wait for one of those, or for no Thread to be live and no merge
+ * pending, and then share one turn. One that ends mid-turn waits for the turn to finish (ADR 0032, 0051).
  */
 function wakeShuttle() {
   const last = getRun(store.loadState().shuttle ?? "");
   if (last && (last.status === "queued" || last.status === "running")) return;
-  if (!dailyTurn && !restartedFor && !listRuns().some((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""))) return;
+  const ended = listRuns().filter((r) => r.kind === "task" && r.endedAt && r.endedAt > (last?.endedAt ?? ""));
+  const quiet = !merging && !findLiveRun((r) => r.kind === "task");
+  if (!dailyTurn && !restartedFor && !(ended.length && (quiet || ended.some(needsShuttle)))) return;
   talkToShuttle("", false, {}, true);
 }
 
 /**
+ * An end the Shuttle must act on now (ADR 0051): the run failed or was stopped, its task asks a question
+ * (the Thread's, or Loom's on a refused merge), a review asked for changes, or one approved where no merge
+ * rule runs, or a follow-on the owner approved waits on its task. An approve on Loom's own project is left
+ * to the merge rule, whose refusal asks and whose merge restarts Loom, and both wake the Shuttle.
+ */
+function needsShuttle(r: RunMeta): boolean {
+  if (r.status !== "done" || !r.project || !r.taskId) return true;
+  const since = store.readTimeline(r.project, r.taskId).filter((e) => e.time >= r.createdAt);
+  if (since.some((e) => e.type === "question" || (e.type === "review" && (e.detail === "changes" || r.project !== LOOM_PROJECT)))) return true;
+  // A follow-on waiting on this task, approved by the owner and not started since.
+  return store.listTasks(r.project).some((t) => {
+    if (!t.after?.some((a) => a === r.taskId || a === `${r.project}/${r.taskId}`)) return false;
+    const log = store.readTimeline(r.project!, t.id);
+    const approved = log.findLastIndex((e) => e.type === "run" && e.detail.startsWith("approved"));
+    const started = log.findLastIndex((e) => e.type === "run" && e.detail.startsWith("started"));
+    return approved > started;
+  });
+}
+
+/**
+ * On the charter's project, a build or fix-up Thread that ended reporting one PR gets its review from
+ * Loom, within the charter's limits, rather than from a Shuttle woken to start it (ADR 0051). A start the
+ * charter refuses is left to the Shuttle's next turn, which tries it and tells the owner why.
+ */
+function startReview(m: RunMeta) {
+  if (m.kind !== "task" || m.status !== "done" || !m.project || !m.taskId || /^review PR #/i.test(m.purpose ?? "")) return;
+  if (m.project !== store.loadConfig().charter?.project) return;
+  const since = store.readTimeline(m.project, m.taskId).filter((e) => e.time >= m.createdAt);
+  const prs = new Set(since.findLast((e) => e.type === "comment" && e.by === author(m))?.body.match(PR_URL) ?? []);
+  if (prs.size !== 1 || since.some((e) => e.type === "question")) return;
+  try {
+    delegate(m.project, m.taskId, { instructions: `review PR #${[...prs][0]!.split("/").pop()}` }, "loom");
+  } catch (e) {
+    console.error(`review of ${m.project}/${m.taskId}:`, (e as Error).message);
+  }
+}
+
+/**
  * Without the owner's token a start is the Shuttle's. On the charter's project it is allowed in any
- * turn while today's charter runs cost less than the budget and fewer than the cap are live (ADR 0036);
+ * turn while today's charter spend is less than the budget and fewer than the cap are live (ADR 0036);
  * true marks it a charter run. Elsewhere: in a turn the owner began, or, woken, for a task the owner
  * approved in advance that waits on one whose Thread woke it (ADR 0032). The thread tool records an
  * approval only in a turn the owner began, and the next start spends it.
  */
-function shuttleMayStart(slug: string, taskId: string): boolean {
-  if (getRun(store.loadState().shuttle ?? "")?.status !== "running") bad("the Shuttle starts a Thread only while answering the owner", 403);
+function shuttleMayStart(slug: string, taskId: string, byLoom: boolean): boolean {
+  if (!byLoom && getRun(store.loadState().shuttle ?? "")?.status !== "running") bad("the Shuttle starts a Thread only while answering the owner", 403);
   const charter = store.loadConfig().charter;
   if (charter?.project === slug) {
     if (failedRestart) bad(`the charter's starts stop until Loom restarts: the merge for ${failedRestart} did not boot`, 403);
@@ -547,9 +587,22 @@ function shuttleMayStart(slug: string, taskId: string): boolean {
   return false;
 }
 
-/** Today's cost of the runs started under the charter: what the budget is checked against, and what Settings shows. */
-const charterSpentToday = () =>
-  listRuns().filter((r) => r.charter && store.today(new Date(r.createdAt)) === store.today()).reduce((n, r) => n + r.costUsd, 0);
+/**
+ * Today's charter cost: the runs started under the charter, plus every woken Shuttle turn, one with no
+ * words from the owner after its "---" (ADR 0051). The budget is checked against it and Settings shows it.
+ */
+function charterSpentToday(): number {
+  const isToday = (at: string) => store.today(new Date(at)) === store.today();
+  let spent = 0;
+  for (const r of listRuns()) {
+    if (r.charter && isToday(r.createdAt)) spent += r.costUsd;
+    if (r.kind !== "shuttle" || !r.usage?.some((u) => isToday(u.at))) continue;
+    const prompts = readTranscript(r.id).filter((l) => l.type === "dash_prompt" || l.type === "dash_user");
+    const wokenAt = new Set(prompts.filter((l) => !ownerText(String(l.text ?? "")).trim()).map((l) => l.time));
+    for (const u of r.usage) if (isToday(u.at) && wokenAt.has(u.at)) spent += u.costUsd;
+  }
+  return spent;
+}
 
 // ---------- the Shuttle's Loom tools (ADR 0031) ----------
 
@@ -1176,8 +1229,13 @@ initRuns(notify, {
   finished: (m, lines) => {
     runFinished(m, lines);
     merging++;
-    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch((e) => console.error("merge rule:", (e as Error).message));
-    if (m.kind === "task" || m.kind === "shuttle") wakeShuttle();
+    // The Shuttle is woken after the merge rule and a restart, so it hears a refusal, and a restart's own wake-up replaces this one.
+    // A failed merge or restart still wakes it.
+    const log = (e: unknown) => console.error(`after run ${m.id}:`, (e as Error).message);
+    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch(log).then(() => {
+      startReview(m);
+      if (m.kind === "task" || m.kind === "shuttle") wakeShuttle();
+    }).catch(log);
   },
 });
 // After the run records, so a Thread that died with the last server shows as interrupted.

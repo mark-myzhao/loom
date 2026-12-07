@@ -18,7 +18,7 @@ The server runs `git fetch origin` and starts the Thread's worktree from `origin
 
 ## Review Thread
 
-The Shuttle starts it with the purpose `review PR #n`. It gets a review brief and a `code-review` skill in `plugins/thread/skills/` (ADR 0025), which checks the PR against the repository's standards and the task's spec. It reruns the checks, posts its findings as a PR comment, and ends by writing one timeline event: `review | approve` or `review | changes`. GitHub does not let an account approve its own PR, and every Thread acts as the owner's account, so the verdict lives on the timeline. On `changes`, the Shuttle starts a fix-up Thread (`fix up PR #n: …`) on the same branch; after two rounds of `changes` the PR goes to the owner as a digest question.
+It starts with the purpose `review PR #n`: Loom starts it when a Thread on the charter's project ends with its report naming one PR, within the charter's limits, and otherwise the Shuttle does ([ADR 0051](../../adr/0051-wake-the-shuttle-only-when-an-end-needs-it.md)). It gets a review brief and a `code-review` skill in `plugins/thread/skills/` (ADR 0025), which checks the PR against the repository's standards and the task's spec. It reruns the checks, posts its findings as a PR comment, and ends by writing one timeline event: `review | approve` or `review | changes`. GitHub does not let an account approve its own PR, and every Thread acts as the owner's account, so the verdict lives on the timeline. On `changes`, the Shuttle starts a fix-up Thread (`fix up PR #n: …`) on the same branch; after two rounds of `changes` the PR goes to the owner as a digest question.
 
 ## The merge rule
 
