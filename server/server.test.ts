@@ -41,7 +41,7 @@ chmodSync(fakeClaude, 0o755);
 // 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
 // green, clean, adds an ADR and merges. Every PR's head is HEAD, but 21's moves to MOVED after its
-// first read, so its merge fails; a merge not pinned to HEAD fails.
+// first read, so its merge fails, and 25's fails to read three times; a merge not pinned to HEAD fails.
 const ghLog = join(data, "gh.log");
 const HEAD = "a".repeat(40);
 const MOVED = "b".repeat(40);
@@ -69,6 +69,7 @@ case "$*" in
   "pr view "*/pull/19" --json mergeable,files") echo 'not json';;
   "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
   "pr view "*/pull/21" --json headRefOid -q .headRefOid") [ -e "${ghLog}.21" ] && echo ${MOVED} || { touch "${ghLog}.21"; echo ${HEAD}; };;
+  "pr view "*/pull/25" --json headRefOid -q .headRefOid") echo x >> "${ghLog}.25"; [ $(wc -l < "${ghLog}.25") -gt 3 ] && echo ${HEAD} || exit 1;;
   "pr view "*" --json headRefOid -q .headRefOid") echo ${HEAD};;
   "pr merge "*/pull/21" "*) exit 1;;
   "pr merge "*/pull/32" --squash --delete-branch --match-head-commit ${HEAD}") sleep 1;;
@@ -832,6 +833,15 @@ test("T-052: the merge on approve is pinned to the head as the review ended, so 
   expect(merges()).toContain(`pr merge https://github.com/o/r/pull/21 --squash --delete-branch --match-head-commit ${HEAD}`);
   expect(wrote.map((e: any) => e.body)).toEqual([
     `Loom did not merge https://github.com/o/r/pull/21: gh pr merge failed, or its head moved since the review. Say "merge #21" and Loom merges it at ${MOVED}, or say what to change.`]);
+}, 30_000);
+
+test("T-054: a head read that fails through gh's three tries is read again, and the merge is pinned to the head it reads", async () => {
+  const { id } = await review(25);
+  // The second read comes 10 s after the first gh call gave up.
+  const wrote = async () => (await call("GET", `/projects/loom/tasks/${id}`)).timeline.filter((e: any) => e.by === "loom" && e.type !== "status");
+  for (let i = 0; i < 400 && !(await wrote()).length; i++) await Bun.sleep(50);
+  expect((await wrote()).map((e: any) => e.body)).toEqual([`Merged https://github.com/o/r/pull/25 on ${id}.1's approve.`]);
+  expect(readFileSync(ghLog, "utf8")).toContain(`pr merge https://github.com/o/r/pull/25 --squash --delete-branch --match-head-commit ${HEAD}`);
 }, 30_000);
 
 test("T-050: the owner's \"merge #n\" merges a PR Loom refused; an agent's same words, or a PR Loom never refused, merge nothing", async () => {

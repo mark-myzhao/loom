@@ -58,6 +58,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0052](0052-code-older-than-main-merges-nothing.md) | Code older than main merges nothing | Accepted | Built |
 | [0053](0053-loom-rebases-a-charter-pr-that-main-left-conflicting.md) | Loom rebases a charter PR that main left conflicting | Accepted | Built |
 | [0054](0054-loom-hands-each-thread-its-adr-number.md) | Loom hands each Thread its ADR number | Accepted | Built |
+| [0055](0055-the-head-read-waits-out-a-short-outage.md) | The head read waits out a short outage | Accepted | Built |
 
 ## Adding one
 
