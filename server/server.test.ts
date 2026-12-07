@@ -421,15 +421,16 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
   await until(shuttle.id, "done");
 }, 30_000);
 
-test("T-055: Loom starts a charter Thread's PR review itself, and wakes the Shuttle only for an end that needs it or once all is quiet", async () => {
+test("T-055, T-062: Loom starts a charter Thread's PR review itself, though its local branch is not the PR's, and wakes the Shuttle only for an end that needs it or once all is quiet", async () => {
   const p = await call("POST", "/projects", { name: "Quiet" });
   const tasks = `/projects/${p.slug}/tasks`;
   const [hold, built, asks] = [await call("POST", tasks, { title: "LONGLIMIT hold" }), await call("POST", tasks, { title: "SLOW build" }), await call("POST", tasks, { title: "SLOW ask" })];
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2 } }, token);
-  // The Threads that report PRs work in a repository on the branch "build".
+  // The Threads that report PRs work on a local branch of another name and pushed HEAD to "build" (T-062).
   const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
-  Bun.spawnSync(["git", "init", "-q", "-b", "build"], { cwd: repo });
+  for (const args of [["init", "-q", "-b", "worktree-local"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], ["update-ref", "refs/remotes/origin/build", "HEAD"]])
+    Bun.spawnSync(["git", ...args], { cwd: repo });
   const delegate = (id: string, inRepo = false) => call("POST", `${tasks}/${id}/delegate`, inRepo ? { repoPath: repo, worktree: false } : {}, token);
   const loomStarted = async (id: string) => (await call("GET", `${tasks}/${id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
   const write = (id: string, by: string, type: string, body: string) =>
