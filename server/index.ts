@@ -760,7 +760,7 @@ async function seeMerges() {
  * When a review Thread on Loom ends, the server merges its PR under the merge rule, or asks the owner
  * why not. A `changes` verdict is left to the Shuttle, which starts a fix-up Thread.
  */
-async function mergeOnApprove(m: RunMeta) {
+async function mergeOnApprove(m: RunMeta, held?: string) {
   const n = /^review PR #(\d+)\b/i.exec(m.purpose ?? "")?.[1];
   if (m.kind !== "task" || m.project !== LOOM_PROJECT || !m.taskId || !n) return;
   const [slug, id, reviewer] = [m.project, m.taskId, author(m)];
@@ -769,12 +769,19 @@ async function mergeOnApprove(m: RunMeta) {
   const url = log.flatMap((e) => (e.type === "comment" && e.body.match(PR_URL)) || []).find((u) => u.endsWith(`/pull/${n}`));
   // The head as the review ends, read before the merge rule waits up to 30 minutes for CI, so a
   // commit pushed during that wait makes the merge fail instead of merging unreviewed.
-  const reviewed = url && (await gh("pr", "view", url, "--json", "headRefOid", "-q", ".headRefOid"));
+  const reviewed = held ?? (url && (await gh("pr", "view", url, "--json", "headRefOid", "-q", ".headRefOid")));
   // A check that errors (gh missing, output not JSON) refuses, so the owner hears of it.
-  const why = (await mergeRefusal(log, reviewer, m.createdAt, url, gh).catch((e) => `one of its checks errored (${(e as Error).message})`))
-    ?? (!reviewed ? "gh could not read its head" : undefined)
-    ?? ((await gh("pr", "merge", url!, "--squash", "--delete-branch", "--match-head-commit", reviewed!)) === undefined
-      ? "gh pr merge failed, or its head moved since the review" : undefined);
+  const refused = (await mergeRefusal(log, reviewer, m.createdAt, url, gh).catch((e) => `one of its checks errored (${(e as Error).message})`))
+    ?? (!reviewed ? "gh could not read its head" : undefined);
+  // Checked last, as CI may have waited out another merge: code older than main merges nothing, and the
+  // server runs this merge again at the same head once it has restarted on main (ADR 0052).
+  if (!refused && (await behindMain())) {
+    store.saveState({ heldMerges: { ...store.loadState().heldMerges, [m.id]: reviewed! } });
+    if (!held) store.patchTask(slug, id, { status: "review", comment: `Loom holds the merge of ${url}: main has moved since Loom started, so it merges once Loom restarts on it.` }, "loom");
+    return;
+  }
+  const why = refused ?? ((await gh("pr", "merge", url!, "--squash", "--delete-branch", "--match-head-commit", reviewed!)) === undefined
+    ? "gh pr merge failed, or its head moved since the review" : undefined);
   if (why) {
     store.patchTask(slug, id, { status: "review" }, "loom");
     // The question names the head the owner is shown; their "merge #n" merges only that head.
@@ -818,6 +825,7 @@ async function mergeOnOwnersWord(text: unknown): Promise<string[]> {
         .map((m) => ({ id: t.id, url: m![1]!, head: m![3]! }));
     }).at(-1);
     if (!asked) said.push(`Loom did not merge #${n}: it has no open refusal of that PR.`);
+    else if (await behindMain()) said.push(`Loom did not merge #${n} yet: main has moved since Loom started. Say "merge #${n}" again once Loom restarts on it.`);
     else if ((await gh("pr", "merge", asked.url, "--squash", "--delete-branch", "--match-head-commit", asked.head)) === undefined)
       said.push(`Loom could not merge ${asked.url}: gh pr merge failed, or its head moved from ${asked.head.slice(0, 7)} since Loom asked.`);
     else {
@@ -847,6 +855,16 @@ const git = (...args: string[]) => {
   const r = Bun.spawnSync(["git", ...args], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   return r.success ? r.stdout.toString().trim() : undefined;
 };
+
+/** The commit this server started on, the code that decides its merges; none for a checkout that is not a clone. */
+const RUNNING = existsSync(join(CHECKOUT, ".git")) ? git("rev-parse", "HEAD") : undefined;
+
+/** Main has a merge this server's code lacks, whether or not the checkout has fast-forwarded to it. */
+async function behindMain() {
+  if (!RUNNING) return false;
+  await Bun.spawn(["git", "fetch", "-q", "origin"], { cwd: CHECKOUT, timeout: 60_000, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited;
+  return Number(git("rev-list", "--count", `${RUNNING}..origin/main`)) > 0;
+}
 
 /**
  * Starts the merged origin/main from a worktree on a spare port with scratch data, and answers why
@@ -1290,4 +1308,13 @@ restartedFor = store.loadState().restartedFor;
 if (restartedFor) {
   store.saveState({ restartedFor: undefined });
   wakeShuttle();
+}
+// Merges an older server held for this code: decided now, at the heads their reviews ended on (ADR 0052).
+const heldMerges = store.loadState().heldMerges ?? {};
+store.saveState({ heldMerges: undefined });
+for (const [runId, head] of Object.entries(heldMerges)) {
+  const m = getRun(runId);
+  if (!m) continue;
+  merging++;
+  void mergeOnApprove(m, head).finally(() => merging--).then(restartOnMain).catch((e) => console.error(`held merge ${runId}:`, (e as Error).message));
 }
