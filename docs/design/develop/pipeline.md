@@ -14,7 +14,7 @@ The server runs `git fetch origin` and starts the Thread's worktree from `origin
 
 **One hand merge per ask.** Only the owner merges a protected path (below), so a Loom Thread's brief has it put everything one ask needs in protected paths into one PR, pushing to its task's open PR rather than opening a second. A decision whose ADR is on `main` changes by a new ADR that amends it, which merges without the owner, not by an edit to the old one. A change to the allow-list or sandbox lists in its PR every command the ask needs and every write that must stay refused, so one live probe after the merge checks them all.
 
-**ADR numbers.** A new ADR takes the next number free on both `origin/main` and the open PRs (`gh pr list`, then `gh pr diff --name-only` on each), so two Threads running at once do not take the same number. The Thread brief carries this rule.
+**ADR numbers.** Loom hands each Thread its ADR number at start: the lowest one free on `origin/main`, in the open PRs (`gh pr list --json files`) and among the numbers it holds for live Threads, so Threads started minutes apart, before either opened its PR, do not take the same one. The brief names the number; only if `main` or an open PR took it meanwhile does the Thread take the next one free on both ([ADR 0054](../../adr/0054-loom-hands-each-thread-its-adr-number.md)).
 
 ## Review Thread
 

@@ -35,7 +35,8 @@ done
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
 // into a stacked branch, 33-35 open and conflicting with main (35's last commit after any rebase, the
-// others' before), any other open and clean; PR 8's head is the branch "elsewhere", any other's "build".
+// others' before), any other open and clean; PR 8's head is the branch "elsewhere", any other's "build";
+// the open PRs add docs/adr/0002.
 // For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
@@ -72,6 +73,7 @@ case "$*" in
   "pr merge "*/pull/21" "*) exit 1;;
   "pr merge "*/pull/32" --squash --delete-branch --match-head-commit ${HEAD}") sleep 1;;
   "pr merge "*" --squash --delete-branch --match-head-commit ${HEAD}") exit 0;;
+  "pr list --state open --json files "*) echo docs/adr/0002-open.md;;
   *) exit 1;;
 esac
 `);
@@ -357,6 +359,36 @@ test("T-043: a Thread asked to fix up an open PR starts detached on the PR's hea
   expect([fix.spec.worktree, fix.spec.settings]).toEqual([undefined, configDenied()]);
   expect(git(fix.spec.cwd, "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "fix-me"));
   expect(git(fix.spec.cwd, "branch", "--show-current")).toBe("");
+});
+
+test("T-064: Threads started together get different ADR numbers, free on main and every open PR", async () => {
+  const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", ...args], { cwd }).stdout.toString().trim();
+  const origin = mkdtempSync(join(tmpdir(), "loom-origin-"));
+  git(origin, "init", "-q", "-b", "main");
+  mkdirSync(join(origin, "docs", "adr"), { recursive: true });
+  writeFileSync(join(origin, "docs", "adr", "0001-first.md"), "# 1\n");
+  git(origin, "add", ".");
+  git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one");
+  const repo = mkdtempSync(join(tmpdir(), "loom-clone-"));
+  git(repo, "clone", "-q", origin, ".");
+
+  const p = await call("POST", "/projects", { name: "Numbers" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const start = async (title: string) => {
+    const t = await call("POST", `/projects/${p.slug}/tasks`, { title });
+    return call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo }, token);
+  };
+  const adr = (id: string) => /takes the number (\d{4})/.exec(readFileSync(join(data, "runs", `${id}.jsonl`), "utf8"))?.[1];
+  // Both are live when the second starts, and neither has opened a PR.
+  const both = await Promise.all([start("SLOW add an ADR"), start("SLOW add another ADR")]);
+  expect(both.map((r) => adr(r.id)).sort()).toEqual(["0003", "0004"]);
+  // A number held by a Thread that ended without using it is free again.
+  for (const r of both) await until(r.id, "done");
+  const third = await start("add a third");
+  expect(adr(third.id)).toBe("0003");
+  await until(third.id, "done");
+  // Their ends woke the Shuttle; its turn ends before the next test talks to it.
+  await until((await call("GET", "/state")).shuttle.id, "done");
 });
 
 test("a Thread that ends wakes the Shuttle, which may start only the follow-on the owner approved", async () => {

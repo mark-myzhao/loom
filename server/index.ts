@@ -254,6 +254,10 @@ async function ingest(textIn: unknown, slugIn?: unknown): Promise<RunMeta> {
   );
 }
 
+const ADR_FILE = /^docs\/adr\/(\d{4})-/m;
+/** The ADR number each Thread was given, by run id; it is held while the run is live. */
+const adrHeld = new Map<string, number>();
+
 function delegate(slug: string, taskId: string, body: { repoPath?: unknown; instructions?: unknown; worktree?: unknown; model?: unknown; effort?: unknown }, by = "me"): RunMeta {
   // Any caller but the owner is taken for the Shuttle, which starts a Thread only while answering a
   // message in which the owner asked for it (ADR 0027), or, woken, one they approved in advance (ADR 0032),
@@ -293,6 +297,18 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
     if (Bun.spawnSync(["git", "worktree", "add", "-q", ...from], { cwd: repoPath }).exitCode) bad(`could not make the worktree ${ownWorktree}`);
   }
   const settings = { ...perms.settings, ...(worktree && !ownWorktree ? { worktree: { baseRef: "fresh" } } : {}) };
+  // Loom picks the Thread's ADR number, free on main, on every open PR and among live Threads, because
+  // Threads started minutes apart cannot see each other's numbers before either opens its PR.
+  const onMain = useWorktree ? Bun.spawnSync(["git", "ls-tree", "--name-only", "origin/HEAD", "docs/adr/"], { cwd: repoPath }).stdout.toString() : "";
+  let adr: string | undefined;
+  if (ADR_FILE.test(onMain)) {
+    const open = Bun.spawnSync(["gh", "pr", "list", "--state", "open", "--json", "files", "-q", ".[].files[].path"], { cwd: repoPath, timeout: 30_000 }).stdout.toString();
+    const taken = new Set([...`${onMain}\n${open}`.matchAll(new RegExp(ADR_FILE, "gm"))].map((m) => Number(m[1])));
+    for (const [id, n] of adrHeld) if (findLiveRun((m) => m.id === id)) taken.add(n);
+    let n = 1;
+    while (taken.has(n)) n++;
+    adr = String(n).padStart(4, "0");
+  }
 
   const spec: RunSpec = {
     cwd: ownWorktree ?? repoPath,
@@ -307,12 +323,13 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
     ...(worktree && !ownWorktree ? { worktree } : {}),
   };
   const prompt = taskPrompt({
-    project: p, task, instructions, worktree: useWorktree, prBranch,
+    project: p, task, instructions, worktree: useWorktree, prBranch, adr,
     ancestors: store.ancestorsOf(tasks, taskId),
     siblings: task.parent ? tasks.filter((t) => t.parent === task.parent && t.id !== taskId) : [],
   });
   const purpose = instructions ? firstLine(instructions, 200) : undefined;
   const run = startRun({ kind: "task", title: `${taskId}: ${task.title}`, project: slug, taskId, ...(purpose ? { purpose } : {}), ...(charter ? { charter } : {}) }, spec, prompt, undefined, override);
+  if (adr) adrHeld.set(run.id, Number(adr));
   const repo = p.repos.find((r) => r.path === repoPath);
   const patched = store.patchTask(slug, taskId, { status: "in-progress", run: run.id, ...(repo ? { repo: repo.name } : {}) }, by);
   store.appendEvent(slug, taskId, { by, type: "run", detail: `started in ${repo?.name ?? repoPath} · run ${run.id}` });
