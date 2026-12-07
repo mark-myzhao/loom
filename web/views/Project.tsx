@@ -15,6 +15,7 @@ export function ProjectPage({ project: p, tab }: { project: ProjectSnapshot; tab
   const current: Tab = (TABS as readonly string[]).includes(tab) ? (tab as Tab) : "tasks";
   const runs = snap.runs.filter((r) => r.project === p.slug);
   const [editing, setEditing] = useState<string | null>(null);
+  const pinned = (useData<Artifact[]>(`/projects/${enc(p.slug)}/artifacts`).data ?? []).filter((a) => a.pinned);
 
   const saveSummary = async () => {
     if (editing !== null && editing !== p.summary) await act(() => api("PATCH", base, { summary: editing }));
@@ -56,6 +57,14 @@ export function ProjectPage({ project: p, tab }: { project: ProjectSnapshot; tab
           <span {...editable(() => !p.error && setEditing(p.summary), "Click to edit the summary")}>
             {p.summary || "No summary yet. Click to write one."}
           </span>
+        </p>
+      )}
+
+      {/* Pinned documents sit above the tabs, so they are a click away whichever tab the project opens on. */}
+      {pinned.length > 0 && current !== "artifacts" && (
+        <p className="pins">
+          <span className="label">★ Pinned</span>
+          {pinned.map((a) => <a key={a.name} href={docHref(p.slug, a.name)} title={a.name}>{a.title}</a>)}
         </p>
       )}
 
