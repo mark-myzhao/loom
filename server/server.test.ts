@@ -86,7 +86,8 @@ async function start(dataDir = data, supervisor = "test") {
     env: { ...process.env, PORT: String(port), DASH_DATA_DIR: dataDir, LOOM_CHECKOUT: join(data, "checkout"), LOOM_SUPERVISOR: supervisor, PATH: `${join(data, "bin")}:${process.env.PATH}` }, stdout: "ignore", stderr: "inherit",
   });
   for (let i = 0; i < 100; i++) {
-    if (await fetch(`${base}/state`).then((r) => r.ok, () => false)) return;
+    // Not /state, which sees merges itself, so a test can tell the minute timer did it (T-065).
+    if (await fetch(`${base}/config`).then((r) => r.ok, () => false)) return;
     await Bun.sleep(50);
   }
   throw new Error("the server did not start");
@@ -754,6 +755,23 @@ test("T-063: charter PRs that a merge to main left conflicting get one rebase Th
   expect(await conflictQuestion(b.id)).toStartWith("https://github.com/o/r/pull/34 conflicts with main, and Loom did not start its rebase: the charter's 1 Threads are all running");
   expect(await starts(b.id)).toEqual([]);
   await until((await starts(a.id))[1], "done");
+  await call("PUT", "/config", { charter: null }, token);
+}, 30_000);
+
+test("T-065: with no board open, the minute timer starts the rebase of a charter PR a merge left conflicting", async () => {
+  const p = await call("POST", "/projects", { name: "Unwatched" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 1 } }, token);
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Build", status: "review" });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/35.\n`);
+  const started = async () => (await call("GET", `/projects/${p.slug}/tasks/${t.id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+  // A restart's first tick comes five seconds in; nothing here asks for /state.
+  await stop();
+  await start();
+  for (let i = 0; i < 160 && !(await started()); i++) await Bun.sleep(50);
+  const run = await call("GET", `/runs/${(await started()).detail.split("run ")[1]}`);
+  expect(run.purpose).toBe("rebase PR #35");
+  await until(run.id, "done");
   await call("PUT", "/config", { charter: null }, token);
 }, 30_000);
 
