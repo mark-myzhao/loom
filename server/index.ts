@@ -739,7 +739,8 @@ async function gh(...args: string[]): Promise<string | undefined> {
 }
 
 /**
- * Each task in review whose latest Thread report names PRs, at most once a minute: when all of them
+ * Each task in review whose latest Thread report names PRs, at most once a minute (on the minute timer,
+ * and when the board loads): when all of them
  * are merged into main, by Loom or by the owner's hand, the merge is recorded, and the task is done unless an
  * exit criterion is open; one merged into a stacked branch, or closed unmerged, asks the owner once.
  * On the charter's project, open PRs that main left conflicting get a rebase Thread (ADR 0053).
@@ -996,10 +997,14 @@ const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, "0")}:${Str
 /** Records that an automation's daily run is settled for today, so the tick leaves it until tomorrow. */
 const markRan = (id: string) => store.saveState({ automationRan: { ...store.loadState().automationRan, [id]: store.today() } });
 
-/** Checked every minute, so a machine that slept through an automation's time still runs it, once per day. */
+/**
+ * Checked every minute, so a machine that slept through an automation's time still runs it, once per day,
+ * and a merge or a conflict on main is seen with no board open.
+ */
 function scheduleTick() {
   void pushIfDue().catch((e) => console.error("backup push:", (e as Error).message));
   void restartOnMain().catch((e) => console.error("restart:", (e as Error).message));
+  void seeMerges().catch((e) => console.error("seeing merges:", (e as Error).message));
   try {
     for (const a of store.listAutomations()) {
       if (!a.enabled || !a.time || hhmm() < a.time || store.loadState().automationRan?.[a.id] === store.today()) continue;
