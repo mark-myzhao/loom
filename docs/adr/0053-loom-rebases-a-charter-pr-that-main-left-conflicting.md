@@ -11,7 +11,9 @@ Loom read a PR's `mergeable` only as it was about to merge it. When one PR merge
 
 ## Decision
 
-The once-a-minute check of each `review` task's PRs (Seeing merges) also reads `mergeable`. On the charter's project, when a PR the latest Thread report names is open on `main` and `CONFLICTING`, Loom starts `rebase PR #n` on the task as a charter run, under the charter's budget and cap, with no Shuttle turn and no word from the owner. When the charter refuses the start, or the latest report is that same PR's rebase (so it would loop), Loom asks the owner on the task instead. Only one question is asked per report.
+The once-a-minute check of each `review` task's PRs (Seeing merges) also reads `mergeable` and the PR's last commit time. On the charter's project, when PRs the latest Thread report names are open on `main` and `CONFLICTING`, Loom starts one `rebase PR #n and PR #m` Thread on the task as a charter run, under the charter's budget and cap, with no Shuttle turn and no word from the owner. A question already on the task, such as one waiting for the owner's `merge #n`, does not stop it.
+
+Loom asks the owner on the task instead when the charter refuses the start, and for a PR whose last commit is older than the start of its last rebase Thread: that rebase pushed nothing, so another would loop. The commit time is used rather than the order of reports, since Loom reviews every rebase and the review's report comes last. A PR its rebase did push, which a later merge left conflicting again, is rebased again. Each report gets these questions once.
 
 ## Consequences
 

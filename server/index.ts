@@ -703,6 +703,7 @@ async function mcp(req: Request): Promise<Response> {
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const prsCheckedAt = new Map<string, number>();
 const STACKED = "merged into a branch other than main";
+const CONFLICTS = "conflicts with main";
 
 /**
  * Runs gh and answers with its trimmed output, or undefined when it fails three times: GitHub's API
@@ -724,6 +725,7 @@ async function gh(...args: string[]): Promise<string | undefined> {
  * Each task in review whose latest Thread report names PRs, at most once a minute: when all of them
  * are merged into main, by Loom or by the owner's hand, the merge is recorded, and the task is done unless an
  * exit criterion is open; one merged into a stacked branch, or closed unmerged, asks the owner once.
+ * On the charter's project, open PRs that main left conflicting get a rebase Thread (ADR 0053).
  * A PR the timeline already records as merged is not seen again, so neither a restart nor a reopened
  * task records the same merge twice; a task asked about a stacked merge waits for its next report.
  */
@@ -742,27 +744,34 @@ async function seeMerges() {
       if (asked.some((e) => e.body.includes(STACKED))) continue;
       prsCheckedAt.set(key, Date.now());
       // A PR merged into a stacked branch is not on main yet, so it counts as not merged.
-      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state,baseRefName,mergeable", "-q", '.state + " " + .baseRefName + " " + .mergeable')));
+      const states = await Promise.all(prs.map((pr) => gh("pr", "view", pr, "--json", "state,baseRefName,mergeable,commits", "-q", '.state + " " + .baseRefName + " " + .mergeable + " " + .commits[-1].committedDate')));
       const closed = prs.filter((_, i) => states[i]?.startsWith("CLOSED "));
       const stacked = prs.filter((_, i) => states[i]?.startsWith("MERGED ") && !states[i]!.startsWith("MERGED main "));
-      const conflicting = prs.find((_, i) => states[i] === "OPEN main CONFLICTING");
+      const conflicting = prs.filter((_, i) => states[i]?.startsWith("OPEN main CONFLICTING "));
       if (stacked.length)
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${stacked.join(", ")} ${STACKED}, so Loom will not see its work reach main. Say how this task should end.` });
       else if (states.every((s) => s?.startsWith("MERGED main "))) recordMerge(slug, t.id, `Merged: ${prs.join(", ")}.`);
       else if (closed.length && !asked.length)
         store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${closed.join(", ")} was closed without merging. Reopen it, or say how this task should end.` });
-      else if (conflicting && !asked.length && slug === store.loadConfig().charter?.project) {
-        // A merge to main left a charter PR conflicting: Loom starts its rebase before the owner sees it, and
-        // asks instead when the charter refuses the start or this report is the PR's own rebase, so no loop.
-        const n = conflicting.split("/").pop();
-        const rebased = threadsOf(slug, t.id, log).find((th) => th.address === report!.by)?.run.purpose?.startsWith(`rebase PR #${n}`);
-        let why = rebased ? "its last rebase left it conflicting" : undefined;
-        if (!why) try {
-          delegate(slug, t.id, { instructions: `rebase PR #${n}` }, "loom");
+      else if (conflicting.length && !asked.some((e) => e.body.includes(CONFLICTS)) && slug === store.loadConfig().charter?.project) {
+        // A merge to main left charter PRs conflicting: Loom starts one Thread to rebase them all. A PR whose
+        // last commit is older than its last rebase's start was not pushed by it, so rebasing again would
+        // loop (its review's report follows the rebase's): Loom asks the owner about that one instead.
+        const rebases = threadsOf(slug, t.id, log).filter((th) => th.run?.purpose?.startsWith("rebase "));
+        const n = (pr: string) => pr.split("/").pop();
+        const stuck = conflicting.filter((pr) => {
+          const last = rebases.findLast((th) => new RegExp(`PR #${n(pr)}\\b`).test(th.run!.purpose!));
+          return last && Date.parse(states[prs.indexOf(pr)]!.split(" ")[3]!) <= Date.parse(last.time);
+        });
+        const rebase = conflicting.filter((pr) => !stuck.includes(pr));
+        const why = new Map(stuck.map((pr) => [pr, "its last rebase left it conflicting"]));
+        try {
+          if (rebase.length) delegate(slug, t.id, { instructions: `rebase ${rebase.map((pr) => `PR #${n(pr)}`).join(" and ")}` }, "loom");
         } catch (e) {
-          why = (e as Error).message;
+          for (const pr of rebase) why.set(pr, (e as Error).message);
         }
-        if (why) store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${conflicting} conflicts with main, and Loom did not start its rebase: ${why}. Rebase it, or say what to do.` });
+        for (const [pr, reason] of why)
+          store.appendEvent(slug, t.id, { by: "loom", type: "question", body: `${pr} ${CONFLICTS}, and Loom did not start its rebase: ${reason}. Rebase it, or say what to do.` });
       }
     }
   }

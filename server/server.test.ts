@@ -34,7 +34,8 @@ done
 `);
 chmodSync(fakeClaude, 0o755);
 // A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
-// into a stacked branch, 33 and 34 open and conflicting with main, any other open and clean; PR 8's head is the branch "elsewhere", any other's "build".
+// into a stacked branch, 33-35 open and conflicting with main (35's last commit after any rebase, the
+// others' before), any other open and clean; PR 8's head is the branch "elsewhere", any other's "build".
 // For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
@@ -51,7 +52,8 @@ case "$*" in
   "pr view "*/pull/1" --json state,baseRefName"*) echo MERGED main UNKNOWN;;
   "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main UNKNOWN;;
   "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack UNKNOWN;;
-  "pr view "*/pull/3[34]" --json state,baseRefName"*) echo OPEN main CONFLICTING;;
+  "pr view "*/pull/3[34]" --json state,baseRefName"*) echo OPEN main CONFLICTING 2000-01-01T00:00:00Z;;
+  "pr view "*/pull/35" --json state,baseRefName"*) echo OPEN main CONFLICTING 2999-01-01T00:00:00Z;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*/pull/1" --json state,headRefName") echo '{"state":"MERGED","headRefName":"build"}';;
   "pr view "*/pull/8" --json state,headRefName") echo '{"state":"OPEN","headRefName":"elsewhere"}';;
@@ -681,40 +683,45 @@ test("T-048: a PR merged into a stacked branch asks the owner once, and gh is no
   expect(qs[0].body).toBe("https://github.com/o/r/pull/5 merged into a branch other than main, so Loom will not see its work reach main. Say how this task should end.");
 });
 
-test("T-063: a charter PR that a merge to main left conflicting gets a rebase Thread, or a question when the charter refuses it or its rebase failed", async () => {
+test("T-063: charter PRs that a merge to main left conflicting get one rebase Thread, and a question when the charter refuses it or a rebase pushed nothing", async () => {
   const p = await call("POST", "/projects", { name: "Conflicts" });
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   // A budget above what earlier tests spent today.
-  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 2 } }, token);
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 1 } }, token);
   const tasks = `/projects/${p.slug}/tasks`;
-  const report =(id: string, by: string, pr: number) =>
-    appendFileSync(join(data, "projects", p.slug, "tasks", `${id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${by} | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/${pr}.\n`);
+  const add = (id: string, by: string, type: string, body: string) =>
+    appendFileSync(join(data, "projects", p.slug, "tasks", `${id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${by} | ${type} -->\n${body}\n`);
+  const report = (id: string, by: string, ...prs: number[]) => add(id, by, "comment", `## Thread report\nOpened ${prs.map((n) => `https://github.com/o/r/pull/${n}`).join(", ")}.`);
   const timeline = async (id: string) => (await call("GET", `${tasks}/${id}`)).timeline;
-  const loomQuestion = async (id: string) => (await timeline(id)).find((e: any) => e.by === "loom" && e.type === "question")?.body;
+  const conflictQuestion = async (id: string) => (await timeline(id)).find((e: any) => e.by === "loom" && e.type === "question" && e.body.includes("conflicts"))?.body;
+  const starts = async (id: string) => (await timeline(id)).filter((e: any) => e.by === "loom" && e.detail?.startsWith("started")).map((e: any) => e.detail.split("run ")[1]);
 
   const a = await call("POST", tasks, { title: "SLOW build", status: "review" });
-  report(a.id, `${a.id}.0`, 33);
+  report(a.id, `${a.id}.0`, 33, 35);
   await call("GET", "/state");
-  let started: any;
-  for (let i = 0; i < 100 && !started; i++, await Bun.sleep(50)) started = (await timeline(a.id)).find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
-  const run = await call("GET", `/runs/${started.detail.split("run ")[1]}`);
-  expect([run.purpose, run.charter]).toEqual(["rebase PR #33", true]);
-  // The rebase reports and still conflicts; another task's conflicting PR meets a spent charter.
+  for (let i = 0; i < 100 && !(await starts(a.id)).length; i++) await Bun.sleep(50);
+  const run = await call("GET", `/runs/${(await starts(a.id))[0]}`);
+  expect([run.purpose, run.charter]).toEqual(["rebase PR #33 and PR #35", true]);
+  // The rebase pushes 35 but not 33, and its review's report comes last, as Loom reviews every rebase.
   await until(run.id, "running");
-  report(a.id, `${a.id}.1`, 33);
+  report(a.id, `${a.id}.1`, 33, 35);
   await until(run.id, "done");
+  report(a.id, `${a.id}.2`, 33, 35);
   await call("PATCH", `${tasks}/${a.id}`, { status: "review" }, token);
+  // Another task's PR waits on the owner's "merge #n", and meets a charter whose one Thread is busy.
   const b = await call("POST", tasks, { title: "Other build", status: "review" });
   report(b.id, `${b.id}.0`, 34);
-  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 0, threads: 2 } }, token);
+  add(b.id, "loom", "question", "Loom did not merge https://github.com/o/r/pull/34: it changes a protected path. Say merge #34.");
   // A restart forgets the once-a-minute throttle.
   await stop();
   await start();
   await call("GET", "/state");
-  for (let i = 0; i < 100 && !((await loomQuestion(a.id)) && (await loomQuestion(b.id))); i++) await Bun.sleep(50);
-  expect(await loomQuestion(a.id)).toBe("https://github.com/o/r/pull/33 conflicts with main, and Loom did not start its rebase: its last rebase left it conflicting. Rebase it, or say what to do.");
-  expect(await loomQuestion(b.id)).toStartWith("https://github.com/o/r/pull/34 conflicts with main, and Loom did not start its rebase: over the charter's budget");
-  expect((await timeline(b.id)).some((e: any) => e.detail?.startsWith("started"))).toBe(false);
+  for (let i = 0; i < 100 && !((await conflictQuestion(a.id)) && (await conflictQuestion(b.id))); i++) await Bun.sleep(50);
+  expect(await conflictQuestion(a.id)).toBe("https://github.com/o/r/pull/33 conflicts with main, and Loom did not start its rebase: its last rebase left it conflicting. Rebase it, or say what to do.");
+  expect((await call("GET", `/runs/${(await starts(a.id))[1]}`)).purpose).toBe("rebase PR #35");
+  expect(await conflictQuestion(b.id)).toStartWith("https://github.com/o/r/pull/34 conflicts with main, and Loom did not start its rebase: the charter's 1 Threads are all running");
+  expect(await starts(b.id)).toEqual([]);
+  await until((await starts(a.id))[1], "done");
   await call("PUT", "/config", { charter: null }, token);
 }, 30_000);
 
