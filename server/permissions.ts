@@ -45,6 +45,13 @@ export function retroPermissions(reader: { allowedTools: string[]; disallowedToo
   };
 }
 
+/**
+ * config.json holds the charter and the run permissions, which only the owner sets (ADR 0050). Every
+ * agent run that can write files carries this deny rule in its settings; Claude Code applies it in any
+ * permission mode, to the file tools and to the Bash sandbox alike.
+ */
+export const configDenied = (data: string) => ({ permissions: { deny: [`Edit(/${join(data, "config.json")})`] } });
+
 /** Threads, unless config.agent overrides them. */
 export const THREAD_PERMISSIONS = {
   permissionMode: "auto",
@@ -105,6 +112,7 @@ export function loomThreadPermissions(appRoot: string, data: string) {
       // Exact, not a prefix: any other printenv would copy a token in Loom's environment into the transcript.
       "Bash(printenv TMPDIR)"],
     settings: {
+      ...configDenied(data),
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
