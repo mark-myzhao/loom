@@ -542,7 +542,7 @@ function needsShuttle(r: RunMeta): boolean {
 /**
  * On the charter's project, a build or fix-up Thread that ended reporting one PR gets its review from
  * Loom, within the charter's limits, rather than from a Shuttle woken to start it (ADR 0051). Only its
- * own PR: open, and on its branch, or the one it fixed up, so a report naming another task's PR starts
+ * own PR: open, and pushed from its HEAD, so a report naming another task's PR starts
  * no review that could merge it here. A start the charter refuses is left to the Shuttle's next turn.
  */
 async function startReview(m: RunMeta) {
@@ -555,10 +555,11 @@ async function startReview(m: RunMeta) {
   const n = url.split("/").pop();
   try {
     const pr = JSON.parse((await gh("pr", "view", url, "--json", "state,headRefName")) ?? "{}");
-    // A fix-up's worktree is detached at the PR's head, so its PR is the one its purpose names.
-    const fixed = /^(?:fix up|rebase) PR #(\d+)\b/i.exec(m.purpose ?? "")?.[1];
-    const branch = () => Bun.spawnSync(["git", "branch", "--show-current"], { cwd: m.sessionCwd ?? m.spec.cwd }).stdout.toString().trim();
-    if (pr.state !== "OPEN" || (fixed ? fixed !== n : pr.headRefName !== branch())) return;
+    // Its own PR is one whose branch, as last pushed, is its HEAD. Not its local branch's name: a build pushes
+    // HEAD:<branch> from its worktree's branch, and a fix-up from a detached HEAD.
+    const heads = Bun.spawnSync(["git", "rev-parse", "HEAD", `refs/remotes/origin/${pr.headRefName}`], { cwd: m.sessionCwd ?? m.spec.cwd });
+    const [head, pushed] = heads.stdout.toString().split("\n");
+    if (pr.state !== "OPEN" || heads.exitCode !== 0 || head !== pushed) return;
     delegate(m.project, m.taskId, { instructions: `review PR #${n}` }, "loom");
   } catch (e) {
     console.error(`review of ${m.project}/${m.taskId}:`, (e as Error).message);
