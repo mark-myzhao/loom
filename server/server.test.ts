@@ -897,6 +897,38 @@ test("a server that nothing would start again keeps running on a main that boots
   expect(server!.exitCode).toBeNull();
 }, 90_000);
 
+// Runs after the test above, on the same clones.
+test("T-056: no PR is merged by code older than main's last merge; an approved one merges once Loom restarts on main", async () => {
+  const merges = (n: number) => readFileSync(ghLog, "utf8").split("\n").filter((l) => l.startsWith(`pr merge https://github.com/o/r/pull/${n} `));
+  // Main moves past the code this server started on; unsupervised, it keeps running that code.
+  pushServer(`// v5\n${serves}`);
+  await stop();
+  await start(data, "");
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const held = await review(23);
+  expect(held.wrote.map((e: any) => e.body)).toEqual(["Loom holds the merge of https://github.com/o/r/pull/23: main has moved since Loom started, so it merges once Loom restarts on it."]);
+  expect(held.task.status).toBe("review");
+  // The owner's word waits too: it says so, and merges nothing.
+  appendFileSync(join(data, "projects", "loom", "tasks", `${held.id}.log.md`),
+    `\n<!-- event: ${new Date().toISOString()} | loom | question -->\nLoom did not merge https://github.com/o/r/pull/24: x. Say "merge #24" and Loom merges it at ${HEAD}, or say what to change.\n`);
+  await call("POST", `/projects/loom/tasks/${held.id}/note`, { text: "merge #24" }, token);
+  expect((await call("GET", `/projects/loom/tasks/${held.id}`)).timeline.at(-1)).toMatchObject({ by: "loom", type: "question",
+    body: `Loom did not merge #24 yet: main has moved since Loom started. Say "merge #24" again once Loom restarts on it.` });
+  expect([...merges(23), ...merges(24)]).toEqual([]);
+
+  // Started on main, Loom merges the held PR at the head its review ended on, once.
+  const [work, checkout] = ["work", "checkout"].map((d) => join(data, d)) as [string, string];
+  for (let i = 0; i < 200 && head(checkout) !== head(work); i++) await Bun.sleep(100);
+  await stop();
+  await start();
+  const merged = `Merged https://github.com/o/r/pull/23 on ${held.id}.1's approve.`;
+  const comments = async () => (await call("GET", `/projects/loom/tasks/${held.id}`)).timeline.filter((e: any) => e.by === "loom" && e.type === "comment").map((e: any) => e.body);
+  for (let i = 0; i < 100 && !(await comments()).includes(merged); i++) await Bun.sleep(50);
+  expect((await comments()).at(-1)).toBe(merged);
+  expect(merges(23)).toEqual([`pr merge https://github.com/o/r/pull/23 --squash --delete-branch --match-head-commit ${HEAD}`]);
+  expect(JSON.parse(readFileSync(join(data, "state.json"), "utf8")).heldMerges).toBeUndefined();
+}, 60_000);
+
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */
 async function tool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
   const { result } = await call("POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });

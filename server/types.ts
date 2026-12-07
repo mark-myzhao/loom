@@ -260,6 +260,8 @@ export interface AppState {
   shuttle?: string;
   /** The task whose merge Loom exited to run; the next server start wakes the Shuttle with its commit (ADR 0044). */
   restartedFor?: string;
+  /** Review run id to the head it approved, whose merge waits for Loom to restart on main (ADR 0052). */
+  heldMerges?: Record<string, string>;
 }
 
 /** A Thread's state, never stored: derived from its run and the timeline (states.md). */
