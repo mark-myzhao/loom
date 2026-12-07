@@ -1,6 +1,6 @@
 // Runs the real server on a scratch data directory, with a stand-in for the claude binary.
 
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +90,8 @@ async function stop() {
   server?.kill();
   await server?.exited;
 }
+// Started here, not in the first test, so `bun test -t <name>` can run any one test alone (T-057).
+beforeAll(() => start());
 afterAll(async () => {
   await stop();
   rmSync(data, { recursive: true, force: true });
@@ -111,7 +113,6 @@ async function say(text: string): Promise<string> {
 }
 
 test("a message within the hour resumes the Shuttle; one after it starts fresh with the hand-over", async () => {
-  await start();
   const p = await call("POST", "/projects", { name: "Demo" });
   await call("POST", `/projects/${p.slug}/tasks`, { title: "Review the draft", status: "review" });
 
