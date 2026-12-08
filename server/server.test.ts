@@ -1,6 +1,6 @@
 // Runs the real server on a scratch data directory, with a stand-in for the claude binary.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,10 +33,11 @@ while read -r line; do
 done
 `);
 chmodSync(fakeClaude, 0o755);
-// A stand-in for gh on the server's PATH: PR 1 is merged into main, PR 2 closed, PRs 4 and 5 merged
-// into a stacked branch, 33-35 open and conflicting with main (35's last commit after any rebase, the
-// others' before), any other open and clean; PR 8's head is the branch "elsewhere", any other's "build";
-// the open PRs add docs/adr/0002.
+// A stand-in for gh on the server's PATH. Each test uses PR numbers no other test uses, so what gh
+// was asked about them is that test's own. PRs 1 and 41-44 are merged into main, PR 2 closed, PRs 4
+// and 5 merged into a stacked branch, 33-35 and 37 open and conflicting with main (35's and 37's last
+// commit after any rebase, the others' before), any other open and clean; PR 8's head is the branch
+// "elsewhere", 44 is merged, any other's head is "build"; the open PRs add docs/adr/0002.
 // For the merge rule, PR 11's checks are red, 12 conflicts,
 // 13, 31, 32 and 36 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
@@ -50,13 +51,13 @@ mkdirSync(join(data, "bin"));
 writeFileSync(join(data, "bin", "gh"), `#!/bin/sh
 printf '%s\\n' "$*" >> "${ghLog}"
 case "$*" in
-  "pr view "*/pull/1" --json state,baseRefName"*) echo MERGED main UNKNOWN;;
+  "pr view "*/pull/1" --json state,baseRefName"*|"pr view "*/pull/4[1-4]" --json state,baseRefName"*) echo MERGED main UNKNOWN;;
   "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main UNKNOWN;;
   "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack UNKNOWN;;
   "pr view "*/pull/3[34]" --json state,baseRefName"*) echo OPEN main CONFLICTING 2000-01-01T00:00:00Z;;
-  "pr view "*/pull/35" --json state,baseRefName"*) echo OPEN main CONFLICTING 2999-01-01T00:00:00Z;;
+  "pr view "*/pull/3[57]" --json state,baseRefName"*) echo OPEN main CONFLICTING 2999-01-01T00:00:00Z;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
-  "pr view "*/pull/1" --json state,headRefName") echo '{"state":"MERGED","headRefName":"build"}';;
+  "pr view "*/pull/44" --json state,headRefName") echo '{"state":"MERGED","headRefName":"build"}';;
   "pr view "*/pull/8" --json state,headRefName") echo '{"state":"OPEN","headRefName":"elsewhere"}';;
   "pr view "*" --json state,headRefName") echo '{"state":"OPEN","headRefName":"build"}';;
   "pr view "*" --json state,baseRefName"*) echo OPEN main MERGEABLE;;
@@ -98,7 +99,26 @@ async function stop() {
   await server?.exited;
 }
 // Started here, not in the first test, so `bun test -t <name>` can run any one test alone (T-057).
-beforeAll(() => start());
+// The Loom project too, which review() and the restart tests use.
+beforeAll(async () => {
+  await start();
+  await call("POST", "/projects", { name: "Loom" });
+});
+// Each test ends with the server quiet: no run live, and none ended in the last second, when the review
+// or Shuttle wake its end starts appears. So no Thread or wake of one test reaches the next, and the
+// tests pass in any order (`bun test --randomize`). The charter ends with the test that set it.
+afterEach(async () => {
+  const runs = join(data, "runs");
+  for (let i = 0; ; i++) {
+    const metas = readdirSync(runs).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(runs, f), "utf8")));
+    const ended = Math.max(0, ...metas.map((m) => Date.parse(m.endedAt ?? "") || 0));
+    if (!metas.some((m) => m.status === "queued" || m.status === "running") && Date.now() - ended > 1000) break;
+    if (i === 1000) throw new Error("the server did not go quiet");
+    await Bun.sleep(50);
+  }
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: null }, token);
+}, 60_000);
 afterAll(async () => {
   await stop();
   rmSync(data, { recursive: true, force: true });
@@ -113,6 +133,13 @@ async function until(runId: string, status: string) {
   for (let i = 0; i < 200 && (await call("GET", `/runs/${runId}`)).status !== status; i++) await Bun.sleep(50);
 }
 
+/** A run's transcript, waiting for its first line, which is written just after the run starts. */
+async function transcript(runId: string) {
+  const file = join(data, "runs", `${runId}.jsonl`);
+  for (let i = 0; i < 100 && !existsSync(file); i++) await Bun.sleep(20);
+  return readFileSync(file, "utf8");
+}
+
 async function say(text: string): Promise<string> {
   const run = await call("POST", "/shuttle", { text });
   await until(run.id, "done");
@@ -121,9 +148,10 @@ async function say(text: string): Promise<string> {
 
 test("a message within the hour resumes the Shuttle; one after it starts fresh with the hand-over", async () => {
   const p = await call("POST", "/projects", { name: "Demo" });
-  await call("POST", `/projects/${p.slug}/tasks`, { title: "Review the draft", status: "review" });
-
-  const first = await say("file the draft");
+  // First on the board, whatever other tests left on it; and a session of this test's own.
+  await call("POST", `/projects/${p.slug}/tasks`, { title: "Review the draft", status: "review", priority: "p0" });
+  const { id: first } = await call("POST", "/shuttle", { text: "file the draft", fresh: true });
+  await until(first, "done");
   expect(await say("and remind me tomorrow")).toBe(first);
 
   // An idle hour passes.
@@ -237,15 +265,22 @@ test("T-061: a pin made from the dashboard is in the file and in the list the pr
 });
 
 test("telemetry logs writes with who made them, runs, and the dashboard's views, outside the snapshots", async () => {
+  const p = await call("POST", "/projects", { name: "Watched" });
+  const note = `/projects/${p.slug}/tasks/T-001/note`;
+  await call("POST", `/projects/${p.slug}/tasks`, { title: "Count it" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await until((await call("POST", `/projects/${p.slug}/tasks/T-001/delegate`, { repoPath: mkdtempSync(join(tmpdir(), "loom-repo-")) }, token)).id, "done");
+  await call("POST", note, { text: "a private remark" });
+  await until((await call("POST", note, { text: "a private remark" }, token)).run.id, "done");
   await call("POST", "/telemetry", { events: [{ ev: "view", tab: "t1", route: "#/usage" }, { ev: "api", path: "/forged" }] });
   await Bun.sleep(100);
   const log: any[] = await call("GET", "/telemetry");
   expect(log.filter((e) => e.src === "web")).toMatchObject([{ ev: "view", route: "#/usage" }]);
   expect(log.find((e) => e.path === "/forged")).toBeUndefined();
-  expect(log).toContainEqual(expect.objectContaining({ ev: "api", method: "POST", path: "/api/projects/notes-demo/tasks/T-001/note", actor: "owner", status: 200 }));
-  expect(log).toContainEqual(expect.objectContaining({ ev: "api", path: "/api/projects/notes-demo/tasks/T-001/note", actor: "agent" }));
-  expect(log).toContainEqual(expect.objectContaining({ ev: "run.end", kind: "task", taskId: "T-001", status: "done" }));
-  expect(log.some((e) => JSON.stringify(e).includes("skip Windows"))).toBe(false);
+  expect(log).toContainEqual(expect.objectContaining({ ev: "api", method: "POST", path: `/api${note}`, actor: "owner", status: 200 }));
+  expect(log).toContainEqual(expect.objectContaining({ ev: "api", path: `/api${note}`, actor: "agent" }));
+  expect(log).toContainEqual(expect.objectContaining({ ev: "run.end", kind: "task", project: p.slug, taskId: "T-001", status: "done" }));
+  expect(log.some((e) => JSON.stringify(e).includes("private remark"))).toBe(false);
   expect(readFileSync(join(data, ".gitignore"), "utf8")).toContain("telemetry/");
 });
 
@@ -264,11 +299,9 @@ test("while answering the owner, the Shuttle starts a Thread, signed by it, in t
 
 test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and is sandboxed", async () => {
   const app = join(import.meta.dir, "..");
-  const p = await call("POST", "/projects", { name: "Loom" });
-  expect(p.slug).toBe("loom");
-  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Fix a bug" });
+  const t = await call("POST", "/projects/loom/tasks", { title: "Fix a bug" });
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
-  const { spec, id } = await call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: mkdtempSync(join(tmpdir(), "loom-repo-")) }, token);
+  const { spec, id } = await call("POST", `/projects/loom/tasks/${t.id}/delegate`, { repoPath: mkdtempSync(join(tmpdir(), "loom-repo-")) }, token);
   await until(id, "done");
 
   expect(spec.permissionMode).toBe("dontAsk");
@@ -296,9 +329,10 @@ test("a Thread on Loom itself writes only inside Loom, runs only safe Bash, and 
   expect(spec.addDirs).toEqual(expect.arrayContaining([app, data]));
 
   // Any other project's Thread keeps config.agent's permissions, but not config.json.
-  const other = await call("POST", `/projects/notes-demo/tasks/T-001/delegate`, {}, token);
+  const q = await call("POST", "/projects", { name: "Not Loom" });
+  await call("POST", `/projects/${q.slug}/tasks`, { title: "Fix another" });
+  const other = await call("POST", `/projects/${q.slug}/tasks/T-001/delegate`, {}, token);
   expect([other.spec.permissionMode, other.spec.settings]).toEqual(["auto", configDenied()]);
-  await until(other.id, "done");
 });
 
 test("a Thread's worktree branches from a freshly fetched origin/main", async () => {
@@ -380,17 +414,13 @@ test("T-064: Threads started together get different ADR numbers, free on main an
     const t = await call("POST", `/projects/${p.slug}/tasks`, { title });
     return call("POST", `/projects/${p.slug}/tasks/${t.id}/delegate`, { repoPath: repo }, token);
   };
-  const adr = (id: string) => /takes the number (\d{4})/.exec(readFileSync(join(data, "runs", `${id}.jsonl`), "utf8"))?.[1];
+  const adr = async (id: string) => /takes the number (\d{4})/.exec(await transcript(id))?.[1];
   // Both are live when the second starts, and neither has opened a PR.
   const both = await Promise.all([start("SLOW add an ADR"), start("SLOW add another ADR")]);
-  expect(both.map((r) => adr(r.id)).sort()).toEqual(["0003", "0004"]);
+  expect((await Promise.all(both.map((r) => adr(r.id)))).sort()).toEqual(["0003", "0004"]);
   // A number held by a Thread that ended without using it is free again.
   for (const r of both) await until(r.id, "done");
-  const third = await start("add a third");
-  expect(adr(third.id)).toBe("0003");
-  await until(third.id, "done");
-  // Their ends woke the Shuttle; its turn ends before the next test talks to it.
-  await until((await call("GET", "/state")).shuttle.id, "done");
+  expect(await adr((await start("add a third")).id)).toBe("0003");
 });
 
 test("a Thread that ends wakes the Shuttle, which may start only the follow-on the owner approved", async () => {
@@ -409,6 +439,8 @@ test("a Thread that ends wakes the Shuttle, which may start only the follow-on t
 
   const thread = await call("POST", `${tasks}/${first.id}/delegate`, {}, token);
   await until(thread.id, "done");
+  // The wake comes after Loom's look at origin/main, which fetches once the restart tests made a checkout.
+  for (let i = 0; i < 100 && (await call("GET", "/state")).shuttle.status !== "running"; i++) await Bun.sleep(50);
   const shuttle = (await call("GET", "/state")).shuttle;
   expect(shuttle.status).toBe("running");
   expect(readFileSync(join(data, "runs", `${shuttle.id}.jsonl`), "utf8")).toContain("Loom woke you");
@@ -430,7 +462,8 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
   const p = await call("POST", "/projects", { name: "Chartered" });
   const tasks = `/projects/${p.slug}/tasks`;
   const [a, b] = [await call("POST", tasks, { title: "SLOW fix one" }), await call("POST", tasks, { title: "Fix two" })];
-  const elsewhere = await call("POST", "/projects/notes-demo/tasks", { title: "Not chartered" });
+  const off = await call("POST", "/projects", { name: "Off charter" });
+  const elsewhere = await call("POST", `/projects/${off.slug}/tasks`, { title: "Not chartered" });
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 1 } }, token);
   const start = async (slug: string, task: string) => (await tool("thread", { action: "start", project: slug, task, text: "SLOW fix it" })).text;
@@ -438,8 +471,8 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
   // A woken turn: off the charter only an approved follow-on starts; on it, anything within the cap.
   const thread = await call("POST", `${tasks}/${a.id}/delegate`, {}, token);
   await until(thread.id, "done");
-  const shuttle = (await call("GET", "/state")).shuttle;
-  expect(await start("notes-demo", elsewhere.id)).toContain("the owner approved");
+  for (let i = 0; i < 100 && (await call("GET", "/state")).shuttle.status !== "running"; i++) await Bun.sleep(50);
+  expect(await start(off.slug, elsewhere.id)).toContain("the owner approved");
   const started = await start(p.slug, a.id);
   expect(started).toStartWith(`${a.id}.2 started`);
   expect((await call("GET", `/runs/${started.split("run ")[1]}`)).charter).toBe(true);
@@ -454,8 +487,6 @@ test("under the charter the Shuttle starts Threads on its project in any turn, w
   expect((await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 8 } })).error).toBeDefined();
   expect((await call("GET", "/state")).config.charter).toEqual({ project: p.slug, dailyUsd: 0, threads: 1 });
   expect((await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: -1, threads: 1 } }, token)).error).toBeDefined();
-  await call("PUT", "/config", { charter: null }, token);
-  await until(shuttle.id, "done");
 }, 30_000);
 
 test("T-055, T-062: Loom starts a charter Thread's PR review itself, though its local branch is not the PR's, and wakes the Shuttle only for an end that needs it or once all is quiet", async () => {
@@ -480,7 +511,7 @@ test("T-055, T-062: Loom starts a charter Thread's PR review itself, though its 
   const held = await delegate(hold.id);
   await waiting(held.id);
   const before = wakes();
-  const reports = [[built, 9], [await call("POST", tasks, { title: "SLOW merged" }), 1], [await call("POST", tasks, { title: "SLOW stray" }), 8]] as const;
+  const reports = [[built, 9], [await call("POST", tasks, { title: "SLOW merged" }), 44], [await call("POST", tasks, { title: "SLOW stray" }), 8]] as const;
   const runs = await Promise.all(reports.map(([t]) => delegate(t.id, true)));
   for (const [i, [t, pr]] of reports.entries()) {
     await until(runs[i].id, "running");
@@ -493,7 +524,7 @@ test("T-055, T-062: Loom starts a charter Thread's PR review itself, though its 
   expect([reviewRun.purpose, reviewRun.charter]).toEqual(["review PR #9", true]);
   await until(reviewRun.id, "done");
   const looked = (pr: number) => readFileSync(ghLog, "utf8").includes(`/pull/${pr} --json state,headRefName`);
-  for (let i = 0; i < 100 && !(looked(1) && looked(8)); i++) await Bun.sleep(50);
+  for (let i = 0; i < 100 && !(looked(44) && looked(8)); i++) await Bun.sleep(50);
   await Bun.sleep(200);
   expect([await loomStarted(reports[1][0].id), await loomStarted(reports[2][0].id)]).toEqual([undefined, undefined]);
   expect((await call("GET", `/runs/${held.id}`)).status).toBe("running");
@@ -514,10 +545,6 @@ test("T-055, T-062: Loom starts a charter Thread's PR review itself, though its 
   for (let i = 0; i < 100 && wakes() === before + 1; i++) await Bun.sleep(50);
   expect(wakes()).toBe(before + 2);
   expect((await call("GET", `/runs/${heldAgain.id}`)).status).toBe("running");
-  await until(heldAgain.id, "done");
-  await Bun.sleep(300);
-  await until((await call("GET", "/state")).shuttle.id, "done");
-  await call("PUT", "/config", { charter: null }, token);
 }, 40_000);
 
 test("T-055: the charter's budget counts the Shuttle's woken turns, and not the ones the owner began", async () => {
@@ -548,16 +575,21 @@ test("T-055: the charter's budget counts the Shuttle's woken turns, and not the 
   expect(await startIt(25)).toContain("over the charter's budget: $30.00 of $25 spent today");
   const started = await startIt(35);
   expect(started).toStartWith(`${t.id}.1 started`);
+  // Today's $60 is this test's alone: the next test's charter spends from nothing.
   await until(started.split("run ")[1]!, "done");
   await until((await call("GET", "/state")).shuttle.id, "done");
-  await call("PUT", "/config", { charter: null }, token);
+  await stop();
+  for (const f of [`${id}.json`, `${id}.jsonl`]) rmSync(join(data, "runs", f));
+  await start();
 }, 30_000);
 
 test("the charter's retro may run bun run usage and telemetry, and its end starts the Shuttle's daily turn", async () => {
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   const retro = await call("POST", "/automations", { name: "Retro", kind: "claude", run: "Review the runs." }, token);
   const other = await call("POST", "/automations", { name: "Digest of links", kind: "claude", run: "Sum up the links." }, token);
-  await call("PUT", "/config", { charter: { project: "notes-demo", dailyUsd: 25, threads: 2, retro: retro.id } }, token);
+  const p = await call("POST", "/projects", { name: "Retro demo" });
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2, retro: retro.id } }, token);
+  await say("hello");
 
   // Another automation stays a reader run, with no Bash and no wake.
   const plain = await call("POST", `/automations/${other.id}/run`, {}, token);
@@ -578,16 +610,14 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
   expect(run.spec.permissionMode).toBe("dontAsk");
   expect(run.spec.allowedTools).toEqual(expect.arrayContaining(["Bash(bun run usage:*)", "Bash(bun run telemetry:*)"]));
   expect([run.spec.disallowedTools, run.spec.settings]).toEqual([[], configDenied()]);
-  expect(readFileSync(join(data, "runs", `${run.id}.jsonl`), "utf8")).toContain("bun run usage 1");
+  expect(await transcript(run.id)).toContain("bun run usage 1");
   await until(run.id, "done");
   // The Shuttle's session is warm here, so the daily turn resumes it.
   const shuttle = (await call("GET", "/state")).shuttle;
-  const transcript = () => readFileSync(join(data, "runs", `${shuttle.id}.jsonl`), "utf8");
-  for (let i = 0; i < 50 && !transcript().includes("this is the daily turn"); i++) await Bun.sleep(50);
-  expect(transcript()).toContain("The owner has not written: the retro ended, so this is the daily turn");
-  expect(transcript().match(/this is the daily turn/g)).toHaveLength(1);
-  await until(shuttle.id, "done");
-  await call("PUT", "/config", { charter: null }, token);
+  const turns = () => readFileSync(join(data, "runs", `${shuttle.id}.jsonl`), "utf8");
+  for (let i = 0; i < 50 && !turns().includes("this is the daily turn"); i++) await Bun.sleep(50);
+  expect(turns()).toContain("The owner has not written: the retro ended, so this is the daily turn");
+  expect(turns().match(/this is the daily turn/g)).toHaveLength(1);
 }, 30_000);
 
 test("without the owner's token, task changes are signed by the Shuttle, and config, automations and deletes are refused", async () => {
@@ -628,7 +658,7 @@ test("a task in review is done once every PR its report names is merged; a close
   const detail = (id: string) => call("GET", `/projects/${p.slug}/tasks/${id}`);
   await call("GET", "/state");
   // The tasks are checked in turn, so gh asked about the last one's PR once the others are settled.
-  for (let i = 0; i < 100 && !(existsSync(ghLog) && readFileSync(ghLog, "utf8").includes("pull/3")); i++) await Bun.sleep(50);
+  for (let i = 0; i < 100 && !(existsSync(ghLog) && readFileSync(ghLog, "utf8").includes("/pull/3 ")); i++) await Bun.sleep(50);
 
   const merged = await detail(ids[0]!);
   expect(merged.task.status).toBe("done");
@@ -639,8 +669,9 @@ test("a task in review is done once every PR its report names is merged; a close
   expect(closed.timeline.at(-1).body).toStartWith("https://github.com/o/r/pull/2 was closed without merging");
   expect((await detail(ids[2]!)).task.status).toBe("review");
 
-  // Within the minute, loading the board asks gh nothing again.
-  const asked = readFileSync(ghLog, "utf8");
+  // Within the minute, loading the board asks gh nothing again, once it has asked about other tests' PRs.
+  let asked = "";
+  for (let i = 0; i < 100 && asked !== readFileSync(ghLog, "utf8"); i++, await Bun.sleep(200)) asked = readFileSync(ghLog, "utf8");
   await call("GET", "/state");
   await Bun.sleep(100);
   expect(readFileSync(ghLog, "utf8")).toBe(asked);
@@ -648,8 +679,8 @@ test("a task in review is done once every PR its report names is merged; a close
 
 test("T-039: one merged PR writes one Merged event on its task, and a task reopened after it stays open across a restart", async () => {
   const p = await call("POST", "/projects", { name: "Merged once" });
-  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 1", status: "review" });
-  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/1.\n`);
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 41", status: "review" });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/41.\n`);
   const detail = () => call("GET", `/projects/${p.slug}/tasks/${t.id}`);
   const settled = async (status: string) => {
     await call("GET", "/state");
@@ -667,20 +698,20 @@ test("T-039: one merged PR writes one Merged event on its task, and a task reope
 
 test("T-039: a merge records itself on a task with an open exit criterion and leaves it in review", async () => {
   const p = await call("POST", "/projects", { name: "Merged early" });
-  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 1", status: "review", body: "## Exit criteria\n- [x] Built.\n- [ ] Seen live.\n" });
-  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/1.\n`);
+  const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 42", status: "review", body: "## Exit criteria\n- [x] Built.\n- [ ] Seen live.\n" });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/42.\n`);
   const detail = () => call("GET", `/projects/${p.slug}/tasks/${t.id}`);
   await call("GET", "/state");
   for (let i = 0; i < 40 && !(await detail()).timeline.at(-1).body?.startsWith("Merged"); i++) await Bun.sleep(50);
   const { task, timeline } = await detail();
   expect(task.status).toBe("review");
-  expect(timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/1. 1 exit criteria still open, so it stays in review." });
+  expect(timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/42. 1 exit criteria still open, so it stays in review." });
 });
 
 test("T-042: a PR merged into a stacked branch leaves its task's status as it was", async () => {
   const p = await call("POST", "/projects", { name: "Stacked" });
   const ids: string[] = [];
-  for (const urls of ["pull/4", "pull/1 and https://github.com/o/r/pull/4"]) {
+  for (const urls of ["pull/4", "pull/43 and https://github.com/o/r/pull/4"]) {
     const t = await call("POST", `/projects/${p.slug}/tasks`, { title: urls, status: "review" });
     appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/${urls}.\n`);
     ids.push(t.id);
@@ -755,8 +786,6 @@ test("T-063: charter PRs that a merge to main left conflicting get one rebase Th
   expect((await call("GET", `/runs/${(await starts(a.id))[1]}`)).purpose).toBe("rebase PR #35");
   expect(await conflictQuestion(b.id)).toStartWith("https://github.com/o/r/pull/34 conflicts with main, and Loom did not start its rebase: the charter's 1 Threads are all running");
   expect(await starts(b.id)).toEqual([]);
-  await until((await starts(a.id))[1], "done");
-  await call("PUT", "/config", { charter: null }, token);
 }, 30_000);
 
 test("T-065: with no board open, the minute timer starts the rebase of a charter PR a merge left conflicting", async () => {
@@ -764,16 +793,13 @@ test("T-065: with no board open, the minute timer starts the rebase of a charter
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 1 } }, token);
   const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "Build", status: "review" });
-  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/35.\n`);
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/37.\n`);
   const started = async () => (await call("GET", `/projects/${p.slug}/tasks/${t.id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
   // A restart's first tick comes five seconds in; nothing here asks for /state.
   await stop();
   await start();
   for (let i = 0; i < 160 && !(await started()); i++) await Bun.sleep(50);
-  const run = await call("GET", `/runs/${(await started()).detail.split("run ")[1]}`);
-  expect(run.purpose).toBe("rebase PR #35");
-  await until(run.id, "done");
-  await call("PUT", "/config", { charter: null }, token);
+  expect((await call("GET", `/runs/${(await started()).detail.split("run ")[1]}`)).purpose).toBe("rebase PR #37");
 }, 30_000);
 
 /**
@@ -815,7 +841,7 @@ test("the merge rule refuses a PR, with one question, unless a fresh review run 
     expect(wrote[0].body).toStartWith(`Loom did not merge https://github.com/o/r/pull/${n}: ${why}`);
     expect(wrote[0].body).toEndWith(`. Say "merge #${n}" and Loom merges it at ${HEAD}, or say what to change.`);
   }
-  expect(readFileSync(ghLog, "utf8")).not.toContain("pr merge");
+  expect(readFileSync(ghLog, "utf8")).not.toMatch(/^pr merge \S+\/pull\/(10|11|12|13|14|19) /m);
 }, 60_000);
 
 test("T-049: an approved PR whose checks passed is merged though gh failed once to read them", async () => {
@@ -936,14 +962,25 @@ function pushServer(source: string) {
 /** A server/index.ts that boots: it answers GET /api/state. */
 const serves = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => Response.json({}) });\n`;
 const head = (dir: string) => Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: dir }).stdout.toString().trim();
+/** The scratch origin, the clone pushServer commits from and Loom's checkout, made by the first test to ask. */
+function clones() {
+  const [origin, work, checkout] = ["origin.git", "work", "checkout"].map((d) => join(data, d)) as [string, string, string];
+  if (!existsSync(work)) {
+    Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin]);
+    Bun.spawnSync(["git", "clone", "-q", origin, work]);
+    mkdirSync(join(work, "server"));
+    pushServer(serves);
+    Bun.spawnSync(["git", "clone", "-q", origin, checkout]);
+  }
+  return [work, checkout] as const;
+}
 
 test("after a merge Loom restarts on the new main only once it boots; a main that does not boot keeps the old server", async () => {
-  const [origin, work, checkout] = ["origin.git", "work", "checkout"].map((d) => join(data, d)) as [string, string, string];
-  Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "main", origin]);
-  Bun.spawnSync(["git", "clone", "-q", origin, work]);
-  mkdirSync(join(work, "server"));
-  pushServer(serves);
-  Bun.spawnSync(["git", "clone", "-q", origin, checkout]);
+  // A server started with no checkout, so the push below, which stands for the merge, holds nothing back.
+  await stop();
+  for (const d of ["origin.git", "work", "checkout"]) rmSync(join(data, d), { recursive: true, force: true });
+  await start();
+  const [work, checkout] = clones();
   const before = head(checkout);
 
   pushServer(`throw new Error("broken on purpose");\n`);
@@ -973,9 +1010,8 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   expect(JSON.parse(readFileSync(join(data, "state.json"), "utf8")).restartedFor).toBeUndefined();
 }, 90_000);
 
-// Runs after the test above: it reuses that test's origin, work and checkout clones.
 test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loom too; one that does not boot asks on the project", async () => {
-  const [work, checkout] = ["work", "checkout"].map((d) => join(data, d)) as [string, string];
+  const [work, checkout] = clones();
   const rootLog = () => readFileSync(join(data, "projects", "loom", "tasks", "T-000.log.md"), "utf8");
   const before = head(checkout);
   // No task names these merges: the minute tick, first 5 seconds after start, sees main move by itself.
@@ -1006,9 +1042,9 @@ test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loo
   expect((await call("GET", "/state")).board.find((r: any) => r.project === "loom" && r.taskId === "T-000")).toBeUndefined();
 }, 120_000);
 
-// Runs after the test above, on the same clones. A server not under launchd that exited would stay down.
+// A server not under launchd that exited would stay down.
 test("a server that nothing would start again keeps running on a main that boots and asks on the project once", async () => {
-  const [work, checkout] = ["work", "checkout"].map((d) => join(data, d)) as [string, string];
+  const [work, checkout] = clones();
   const rootLog = () => readFileSync(join(data, "projects", "loom", "tasks", "T-000.log.md"), "utf8");
   const unsupervised = "Loom kept running the old code: the merged main is checked out, but no launchd service starts Loom again after it exits";
   pushServer(`// v4\n${serves}`);
@@ -1025,10 +1061,13 @@ test("a server that nothing would start again keeps running on a main that boots
   expect((await call("GET", `/projects/loom/tasks/${named.id}`)).timeline.filter((e: any) => e.type === "question")).toHaveLength(0);
   expect(rootLog().split(unsupervised)).toHaveLength(2);
   expect(server!.exitCode).toBeNull();
+  // Started on main again, so the next test's merges are not held for code older than main.
+  await stop();
+  await start();
 }, 90_000);
 
-// Runs after the test above, on the same clones.
 test("T-056: no PR is merged by code older than main's last merge; an approved one merges once Loom restarts on main", async () => {
+  const [work, checkout] = clones();
   const merges = (n: number) => readFileSync(ghLog, "utf8").split("\n").filter((l) => l.startsWith(`pr merge https://github.com/o/r/pull/${n} `));
   // Main moves past the code this server started on; unsupervised, it keeps running that code.
   pushServer(`// v5\n${serves}`);
@@ -1047,7 +1086,6 @@ test("T-056: no PR is merged by code older than main's last merge; an approved o
   expect([...merges(23), ...merges(24)]).toEqual([]);
 
   // Started on main, Loom merges the held PR at the head its review ended on, once.
-  const [work, checkout] = ["work", "checkout"].map((d) => join(data, d)) as [string, string];
   for (let i = 0; i < 200 && head(checkout) !== head(work); i++) await Bun.sleep(100);
   await stop();
   await start();
