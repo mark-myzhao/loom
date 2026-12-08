@@ -226,7 +226,7 @@ Where Loom differs on purpose: their edges are stored rows behind a tool that ev
 | Place | Change |
 | --- | --- |
 | `conventions.md` | The link syntax and its addresses; `GRAPH.md` and the Shuttle's session list in the layout as generated; the three kinds of artifact; a project as `T-000`; "link, do not restate" extended from memory to every file |
-| `runs.ts`, `index.ts` | Timeline events are authored by address; a finished Thread's event lists what it changed; a run record keeps its purpose |
+| `runs.ts`, `index.ts` | Timeline events are authored by address; a finished Thread's event lists what it changed; a run record keeps its purpose. A run's end signs the status and field changes since the shared baseline, except on another live Thread's task, which that Thread signs at its own end |
 | `store.ts` | One function returning a project's nodes and edges; a writer for `GRAPH.md` beside `rebuildMemoryIndex` |
 | `prompts.ts` | `taskPrompt` prints the neighbourhood where it prints artifact paths; the Shuttle prompt says to link and to grep |
 | UI | `[[…]]` renders as a link on task pages, timelines and documents; a task page lists what links to it |

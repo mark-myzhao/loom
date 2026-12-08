@@ -11,7 +11,7 @@ const configDenied = (dir = data) => ({ permissions: { deny: [`Edit(/${join(dir,
 const port = 4500 + Math.floor(Math.random() * 400);
 const base = `http://127.0.0.1:${port}/api`;
 // Answers each input message with a result, as Claude Code does with stream-json input, and logs
-// what it was sent. "SLOW" in a message holds the answer for a second; "MARK" sets the task to review;
+// what it was sent. "SLOW" in a message holds the answer for a second, "SLOWER" for four; "MARK" sets the task to review;
 // "OVERLOAD" answers with the API's 529; "LIMIT", and the carry-on after a 529, with the usage limit,
 // which reset a minute ago, so the run waits no time; "LONGLIMIT" makes it wait five seconds.
 const fakeClaude = join(data, "fake-claude.sh");
@@ -23,6 +23,7 @@ echo '{"type":"system","subtype":"init","session_id":"s-1","cwd":"'"$PWD"'"}'
 while read -r line; do
   printf '%s\\n' "$line" >> "${sent}"
   case "$line" in *SLOW*) sleep 1;; esac
+  case "$line" in *SLOWER*) sleep 3;; esac
   case "$line" in *MARK*) sed -i.bak 's/^status: .*/status: review/' "${taskFile}";; esac
   case "$line" in *OVERLOAD*) echo '{"type":"result","result":"API Error: 529 Overloaded.","is_error":true,"api_error_status":529}'; continue;; esac
   case "$line" in *LONGLIMIT*) reset=$(( $(date +%s) - 55 ));; *) reset=$(( $(date +%s) - 60 ));; esac
@@ -1173,6 +1174,29 @@ test("T-046: a Thread waiting on a usage limit frees its slot, keeps a note for 
   await until(stopped.id, "stopped");
   expect(await call("GET", `/runs/${stopped.id}`)).toMatchObject({ status: "stopped" });
   expect((await call("GET", `/runs/${stopped.id}`)).waitingUntil).toBeUndefined();
+}, 30_000);
+
+test("T-071: two overlapping Threads each sign only their own task's status change", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
+  const p = await call("POST", "/projects", { name: "Overlap demo" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const dir = join(data, "projects", p.slug, "tasks");
+  for (const body of ["SLOW", "SLOWER"]) await call("POST", `/projects/${p.slug}/tasks`, { title: body, body: `## Context\n${body}\n` });
+  const delegate = (id: string) => call("POST", `/projects/${p.slug}/tasks/${id}/delegate`, { repoPath: repo }, token);
+  const review = (id: string) => writeFileSync(join(dir, `${id}.md`), readFileSync(join(dir, `${id}.md`), "utf8").replace(/^status: .*$/m, "status: review"));
+  const [quick, slow] = [await delegate("T-001"), await delegate("T-002")];
+  await until(quick.id, "running");
+  await until(slow.id, "running");
+  // Each Thread sets its task to review; T-002.1 does so before T-001.1 ends, and ends after it.
+  review("T-001");
+  review("T-002");
+  await until(quick.id, "done");
+  await until(slow.id, "done");
+  await Bun.sleep(100);
+
+  const statuses = (id: string) => readFileSync(join(dir, `${id}.log.md`), "utf8").match(/\| [^|]+ \| status \| \S+ -> review/g);
+  expect(statuses("T-001")).toEqual(["| T-001.1 | status | in-progress -> review"]);
+  expect(statuses("T-002")).toEqual(["| T-002.1 | status | in-progress -> review"]);
 }, 30_000);
 
 test("a run stopped before its result line is priced from its model calls' usage", async () => {

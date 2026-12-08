@@ -122,13 +122,20 @@ function snapshotTasks(): Baseline {
   return { takenAt: store.nowIso(), tasks };
 }
 
-/** Diffs every task against the baseline and writes what changed onto the timelines. */
-function recordChanges(before: Baseline, by: string, runId?: string): Baseline {
+/**
+ * Diffs every task against the baseline and writes what changed onto the timelines. A task in `skip`
+ * keeps its old snapshot, so the live run that owns it signs its change when that run ends.
+ */
+function recordChanges(before: Baseline, by: string, runId: string | undefined, skip: Set<string>): Baseline {
   const after = snapshotTasks();
   const suffix = runId ? ` · run ${runId}` : "";
   for (const [key, now] of after.tasks) {
     const [slug, id] = key.split("/") as [string, string];
     const was = before.tasks.get(key);
+    if (was && skip.has(key)) {
+      after.tasks.set(key, was);
+      continue;
+    }
     const log = store.readTimeline(slug, id);
     if (!was) {
       if (!log.some((e) => e.type === "created")) store.appendEvent(slug, id, { by, type: "created", detail: runId ? `run ${runId}` : "" });
@@ -144,10 +151,12 @@ function recordChanges(before: Baseline, by: string, runId?: string): Baseline {
       if (a !== b && !logged("field", `${f}:`, b)) store.appendEvent(slug, id, { by, type: "field", detail: `${f}: ${a} -> ${b}${suffix}` });
     }
   }
-  return after;
+  // A skipped task's change may already be logged, by the owner say, since the older baseline was taken.
+  return skip.size ? { ...after, takenAt: before.takenAt } : after;
 }
 
-let tracked = 0;
+/** Live runs whose task changes are tracked. */
+const tracked = new Map<string, RunMeta>();
 let baseline: Baseline | undefined;
 
 /** A task's Threads that still have a run record. */
@@ -161,10 +170,13 @@ const author = (m: RunMeta) =>
 /** The Shuttle signs its own changes; shell commands edit no task. */
 const isTracked = (m: RunMeta) => !m.spec.shell && m.kind !== "shuttle";
 
-/** Every start and resume. Overlapping runs share one baseline, so their changes cannot be pinned on a specific run. */
+/**
+ * Every start and resume. Overlapping runs share one baseline; a run's end skips the tasks of the other
+ * live Threads, so each Thread signs its own task's changes, and any other change goes to the run that ends.
+ */
 function runStarted(m: RunMeta) {
   track({ src: "server", ev: "run.start", run: m.id, kind: m.kind, project: m.project, taskId: m.taskId });
-  if (isTracked(m) && tracked++ === 0) baseline = snapshotTasks();
+  if (isTracked(m) && tracked.set(m.id, m).size === 1) baseline = snapshotTasks();
 }
 
 /** Every finish, resumes included: logs what changed in the tasks, and a Thread's finish with what it wrote. */
@@ -175,9 +187,11 @@ function runFinished(m: RunMeta, lines: Record<string, any>[]) {
   });
   if (!isTracked(m)) return;
   const by = author(m);
-  const alone = --tracked === 0;
-  try {
-    if (baseline) baseline = recordChanges(baseline, by, alone ? m.id : undefined);
+  tracked.delete(m.id);
+  const alone = tracked.size === 0;
+  const others = new Set([...tracked.values()].filter((r) => r.kind === "task").map((r) => `${r.project}/${r.taskId}`));
+  others.delete(`${m.project}/${m.taskId}`);  try {
+    if (baseline) baseline = recordChanges(baseline, by, alone ? m.id : undefined, others);
   } finally {
     if (alone) baseline = undefined;
   }
