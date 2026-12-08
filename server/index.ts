@@ -574,7 +574,8 @@ function needsShuttle(r: RunMeta): boolean {
  * On the charter's project, a build or fix-up Thread that ended reporting one PR gets its review from
  * Loom, within the charter's limits, rather than from a Shuttle woken to start it (ADR 0051). Only its
  * own PR: open, and pushed from its HEAD, so a report naming another task's PR starts
- * no review that could merge it here. A start the charter refuses is left to the Shuttle's next turn.
+ * no review that could merge it here. A start the charter refuses is kept in `refusedReviews` and tried
+ * again once it allows (ADR 0058), since no Shuttle turn may come to start it.
  */
 async function startReview(m: RunMeta) {
   if (m.kind !== "task" || m.status !== "done" || !m.project || !m.taskId || /^review PR #/i.test(m.purpose ?? "")) return;
@@ -585,7 +586,11 @@ async function startReview(m: RunMeta) {
   const url = [...prs][0]!;
   const n = url.split("/").pop();
   try {
-    const pr = JSON.parse((await gh("pr", "view", url, "--json", "state,headRefName")) ?? "{}");
+    const read = await gh("pr", "view", url, "--json", "state,headRefName");
+    // A retry whose PR GitHub could not read stays on `refusedReviews` for the next tick; a read one leaves it.
+    if (read === undefined) return;
+    store.saveState({ refusedReviews: store.loadState().refusedReviews?.filter((id) => id !== m.id) });
+    const pr = JSON.parse(read);
     // Its own PR is one whose branch, as last pushed, is its HEAD. Not its local branch's name: a build pushes
     // HEAD:<branch> from its worktree's branch, and a fix-up from a detached HEAD.
     const heads = Bun.spawnSync(["git", "rev-parse", "HEAD", `refs/remotes/origin/${pr.headRefName}`], { cwd: m.sessionCwd ?? m.spec.cwd });
@@ -593,8 +598,25 @@ async function startReview(m: RunMeta) {
     if (pr.state !== "OPEN" || heads.exitCode !== 0 || head !== pushed) return;
     delegate(m.project, m.taskId, { instructions: `review PR #${n}` }, "loom");
   } catch (e) {
+    if (e instanceof HttpError && e.status === 403)
+      store.saveState({ refusedReviews: [...new Set([...(store.loadState().refusedReviews ?? []), m.id])] });
     console.error(`review of ${m.project}/${m.taskId}:`, (e as Error).message);
   }
+}
+
+/**
+ * On the minute tick, the reviews the charter refused start once today's spend is under the budget, so a
+ * new day's budget picks them up. One whose task had a Thread since, the owner's or the Shuttle's, or that is
+ * no longer on the charter's project, is dropped; `startReview` takes the rest off once it reads their PR.
+ */
+async function retryRefusedReviews() {
+  const ids = store.loadState().refusedReviews ?? [];
+  const charter = store.loadConfig().charter;
+  if (!ids.length || !charter || charterSpentToday() >= charter.dailyUsd) return;
+  const due = ids.map(getRun).filter((m): m is RunMeta => m?.project === charter.project &&
+    !listRuns().some((r) => r.kind === "task" && r.project === m.project && r.taskId === m.taskId && r.createdAt > m.createdAt));
+  store.saveState({ refusedReviews: due.map((m) => m.id) });
+  for (const m of due) await startReview(m);
 }
 
 /**
@@ -1024,6 +1046,7 @@ function scheduleTick() {
   void pushIfDue().catch((e) => console.error("backup push:", (e as Error).message));
   void restartOnMain().catch((e) => console.error("restart:", (e as Error).message));
   void seeMerges().catch((e) => console.error("seeing merges:", (e as Error).message));
+  void retryRefusedReviews().catch((e) => console.error("refused reviews:", (e as Error).message));
   try {
     for (const a of store.listAutomations()) {
       if (!a.enabled || !a.time || hhmm() < a.time || store.loadState().automationRan?.[a.id] === store.today()) continue;
