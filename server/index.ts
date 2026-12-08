@@ -574,7 +574,8 @@ function needsShuttle(r: RunMeta): boolean {
  * On the charter's project, a build or fix-up Thread that ended reporting one PR gets its review from
  * Loom, within the charter's limits, rather than from a Shuttle woken to start it (ADR 0051). Only its
  * own PR: open, and pushed from its HEAD, so a report naming another task's PR starts
- * no review that could merge it here. A start the charter refuses is left to the Shuttle's next turn.
+ * no review that could merge it here. A start the charter refuses is kept in `refusedReviews` and tried
+ * again once it allows (ADR 0058), since no Shuttle turn may come to start it.
  */
 async function startReview(m: RunMeta) {
   if (m.kind !== "task" || m.status !== "done" || !m.project || !m.taskId || /^review PR #/i.test(m.purpose ?? "")) return;
@@ -593,7 +594,24 @@ async function startReview(m: RunMeta) {
     if (pr.state !== "OPEN" || heads.exitCode !== 0 || head !== pushed) return;
     delegate(m.project, m.taskId, { instructions: `review PR #${n}` }, "loom");
   } catch (e) {
+    if (e instanceof HttpError && e.status === 403)
+      store.saveState({ refusedReviews: [...new Set([...(store.loadState().refusedReviews ?? []), m.id])] });
     console.error(`review of ${m.project}/${m.taskId}:`, (e as Error).message);
+  }
+}
+
+/**
+ * On the minute tick, the reviews the charter refused start once today's spend is under the budget, so a
+ * new day's budget picks them up. One whose task had a Thread since, the owner's or the Shuttle's, is dropped.
+ */
+async function retryRefusedReviews() {
+  const ids = store.loadState().refusedReviews ?? [];
+  const charter = store.loadConfig().charter;
+  if (!ids.length || !charter || charterSpentToday() >= charter.dailyUsd) return;
+  store.saveState({ refusedReviews: undefined });
+  for (const m of ids.map(getRun)) {
+    if (m && !listRuns().some((r) => r.kind === "task" && r.project === m.project && r.taskId === m.taskId && r.createdAt > m.createdAt))
+      await startReview(m);
   }
 }
 
@@ -1024,6 +1042,7 @@ function scheduleTick() {
   void pushIfDue().catch((e) => console.error("backup push:", (e as Error).message));
   void restartOnMain().catch((e) => console.error("restart:", (e as Error).message));
   void seeMerges().catch((e) => console.error("seeing merges:", (e as Error).message));
+  void retryRefusedReviews().catch((e) => console.error("refused reviews:", (e as Error).message));
   try {
     for (const a of store.listAutomations()) {
       if (!a.enabled || !a.time || hhmm() < a.time || store.loadState().automationRan?.[a.id] === store.today()) continue;

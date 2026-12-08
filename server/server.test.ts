@@ -803,6 +803,40 @@ test("T-065: with no board open, the minute timer starts the rebase of a charter
   expect((await call("GET", `/runs/${(await started()).detail.split("run ")[1]}`)).purpose).toBe("rebase PR #37");
 }, 30_000);
 
+test("T-066: a build whose review the charter's budget refused gets that review on the minute timer once the budget allows", async () => {
+  const p = await call("POST", "/projects", { name: "Stranded" });
+  const tasks = `/projects/${p.slug}/tasks`;
+  const t = await call("POST", tasks, { title: "SLOW build" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 0, threads: 2 } }, token);
+  const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
+  for (const args of [["init", "-q", "-b", "build"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], ["update-ref", "refs/remotes/origin/build", "HEAD"]])
+    Bun.spawnSync(["git", ...args], { cwd: repo });
+  const review = async () => (await call("GET", `${tasks}/${t.id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+  const refused = () => JSON.parse(readFileSync(join(data, "state.json"), "utf8")).refusedReviews ?? [];
+
+  // The owner's build reports its PR with the day's budget spent: Loom's review start is refused and kept.
+  const build = await call("POST", `${tasks}/${t.id}/delegate`, { repoPath: repo, worktree: false }, token);
+  await until(build.id, "running");
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/38.\n`);
+  await until(build.id, "done");
+  for (let i = 0; i < 100 && !refused().includes(build.id); i++) await Bun.sleep(50);
+  expect(refused()).toEqual([build.id]);
+  expect(await review()).toBeUndefined();
+  // The quiet end's Shuttle wake follows the refusal; it ends before the restart.
+  await Bun.sleep(300);
+  await until((await call("GET", "/state")).shuttle.id, "done");
+
+  // A new day's budget: the next tick, five seconds after a start, starts the review with no word from anyone.
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2 } }, token);
+  await stop();
+  await start();
+  for (let i = 0; i < 160 && !(await review()); i++) await Bun.sleep(50);
+  const run = await call("GET", `/runs/${(await review()).detail.split("run ")[1]}`);
+  expect([run.purpose, run.charter]).toEqual(["review PR #38", true]);
+  expect(refused()).toEqual([]);
+}, 30_000);
+
 /**
  * A task on Loom whose build Thread reported PR n, reviewed by a Thread that writes approve while it
  * runs, or before it starts; answers with what Loom then wrote on the timeline. With `sameThread`,

@@ -262,6 +262,8 @@ export interface AppState {
   restartedFor?: string;
   /** Review run id to the head it approved, whose merge waits for Loom to restart on main (ADR 0052). */
   heldMerges?: Record<string, string>;
+  /** Build runs whose review the charter refused, started on the minute tick once it allows (ADR 0058). */
+  refusedReviews?: string[];
 }
 
 /** A Thread's state, never stored: derived from its run and the timeline (states.md). */
