@@ -64,7 +64,7 @@ Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, Tool
 | Thread on `loom` | task file, timeline, artifacts, memory | `Edit(//<DATA>/**)`, or the `APP_ROOT` rule when `DATA` lies inside it |
 | Thread on `loom` | worktree files, commits | `Edit(//<APP_ROOT>/**)`, `git add`, `git commit`; the sandbox lets `.git` be written |
 | Thread on `loom` | push, PR, PR comment | `git push -u origin`, `gh pr create`, `gh pr comment`, `gh pr edit`; network to GitHub through the sandbox proxy. The sandbox keeps `.git/config` read-only, so `-u` pushes but cannot record the upstream; later pushes name the branch |
-| Thread on `loom` | PR and comment bodies | the Write tool into `APP_ROOT/.tmp` (gitignored, shared by every Thread, so the name starts with the Thread's address), passed with `--body-file`: the Edit rules refuse `/tmp`, and `dontAsk` refuses a `--body` with backticks it cannot vet. The brief says so |
+| Thread on `loom` | PR and comment bodies | the Write tool into `APP_ROOT/.tmp` (gitignored, shared by every Thread, so the name starts with the Thread's address), passed with `--body-file`: the Edit rules refuse `/tmp`, and `dontAsk` refuses a `--body` with backticks it cannot vet. The brief says so, and sends a commit message with `<`, `>` or backticks the same way, with `git commit -F` (a `-m` with `HEAD:<branch>` in it was refused) |
 
 ## As built
 
