@@ -1,6 +1,6 @@
 # 0050. The owner sets the charter in Settings, and no agent writes config.json
 
-- Status: Accepted
+- Status: Accepted; amended by 0057
 - Date: 2026-12-04
 - Implementation: Built
 - Design: [develop/charter.md](../design/develop/charter.md#the-charter)
