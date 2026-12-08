@@ -48,7 +48,7 @@ export function retroPermissions(reader: { allowedTools: string[]; disallowedToo
 /**
  * config.json holds the charter and the run permissions, which only the owner sets (ADR 0050). Every
  * agent run that can write files carries this deny rule in its settings; Claude Code applies it in any
- * permission mode, to the file tools and to the Bash sandbox alike.
+ * permission mode to the file tools, and to Bash only in a sandboxed run (Loom Threads, ADR 0057).
  */
 export const configDenied = (data: string) => ({ permissions: { deny: [`Edit(/${join(data, "config.json")})`] } });
 
