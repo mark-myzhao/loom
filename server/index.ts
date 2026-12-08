@@ -809,8 +809,13 @@ async function mergeOnApprove(m: RunMeta, held?: string) {
   if (log.findLast((e) => e.type === "review" && e.by === reviewer)?.detail === "changes") return;
   const url = log.flatMap((e) => (e.type === "comment" && e.body.match(PR_URL)) || []).find((u) => u.endsWith(`/pull/${n}`));
   // The head as the review ends, read before the merge rule waits up to 30 minutes for CI, so a
-  // commit pushed during that wait makes the merge fail instead of merging unreviewed.
-  const reviewed = held ?? (url && (await gh("pr", "view", url, "--json", "headRefOid", "-q", ".headRefOid")));
+  // commit pushed during that wait makes the merge fail instead of merging unreviewed. A failed read is
+  // tried again every 10 s for 75 s, so a GitHub outage of under a minute does not refuse (ADR 0055).
+  let reviewed = held;
+  for (const end = Date.now() + 75_000; url && !reviewed && Date.now() < end; ) {
+    reviewed = await gh("pr", "view", url, "--json", "headRefOid", "-q", ".headRefOid");
+    if (!reviewed) await Bun.sleep(10_000);
+  }
   // A check that errors (gh missing, output not JSON) refuses, so the owner hears of it.
   const refused = (await mergeRefusal(log, reviewer, m.createdAt, url, gh).catch((e) => `one of its checks errored (${(e as Error).message})`))
     ?? (!reviewed ? "gh could not read its head" : undefined);
