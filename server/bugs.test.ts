@@ -2,7 +2,7 @@
 // generated inputs (docs/design/develop/pipeline.md#build-thread). A test.failing is a bug still open:
 // it names its task, and turns red once the bug is fixed, to be made a plain test.
 
-import { expect, mock, test } from "bun:test";
+import { expect, mock, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import * as store from "./store";
 import type { Snapshot, TimelineEvent } from "./types";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Ctx, money, type AppCtx } from "../web/lib";
+import { Ctx, money, startTelemetry, type AppCtx } from "../web/lib";
 
 // DOMPurify needs a browser window; Settings renders no markdown, so a stub lets it render here.
 mock.module("dompurify", () => ({ default: { addHook() {}, sanitize: (s: string) => s } }));
@@ -242,6 +242,56 @@ test("T-058: Settings shows today's charter spend and the budget and Thread limi
     const numbers = [...html.matchAll(/<input type="number"[^>]*value="([^"]*)"/g)].map((m) => Number(m[1]));
     expect(numbers.slice(-2)).toEqual([charter.dailyUsd, charter.threads]);
   }
+});
+
+test("T-072: a page view's ms counts only visible time, at most 5 minutes after each input", async () => {
+  // A fake page: listeners by event name, a hash, a hidden flag and a clock the steps move.
+  const on: Record<string, (() => void)[]> = {};
+  const listen = (e: string, f: () => void) => (on[e] ??= []).push(f);
+  const fire = (e: string) => on[e]?.forEach((f) => f());
+  const doc = { hidden: false, addEventListener: listen };
+  const loc = { hash: "#/" };
+  let sent = "";
+  Object.assign(globalThis, { window: { addEventListener: listen }, document: doc, location: loc, navigator: { sendBeacon: async (_: string, b: Blob) => (sent = await b.text()) } });
+  const interval = globalThis.setInterval;
+  globalThis.setInterval = (() => 0) as unknown as typeof setInterval;
+  let now = Date.parse("2026-12-08T00:00:00Z");
+  setSystemTime(new Date(now));
+  startTelemetry();
+  globalThis.setInterval = interval;
+
+  const IDLE = 5 * 60_000;
+  const want: { visible: number; cap: number }[] = [];
+  let visible = 0, cap = IDLE; // This view's visible time, and IDLE for each input or reveal in it.
+  const step = (ms: number, e: "pointermove" | "keydown" | "hide" | "show" | "go") => {
+    if (!doc.hidden) visible += ms;
+    setSystemTime(new Date((now += ms)));
+    if (e === "hide" || e === "show") {
+      doc.hidden = e === "hide";
+      fire("visibilitychange");
+      cap += IDLE;
+    } else if (e === "go") {
+      want.push({ visible, cap });
+      visible = 0, cap = IDLE;
+      loc.hash = `#/p/loom/T-${want.length}`;
+      fire("hashchange");
+    } else {
+      fire(e);
+      cap += IDLE;
+    }
+  };
+  // The case the retro found: two minutes in use, then an hour hidden, logs the two minutes.
+  step(120_000, "keydown"), step(0, "hide"), step(3_600_000, "show"), step(0, "go");
+  for (let i = 0; i < 400; i++) step(rand(20) * 60_000, pick(["pointermove", "keydown", "hide", "show", "go"] as const));
+  fire("pagehide");
+  await Bun.sleep(0);
+  const views = (JSON.parse(sent).events as { ev: string; ms?: number }[]).filter((e) => e.ev === "view" && e.ms !== undefined);
+  setSystemTime();
+  for (const g of ["window", "document", "location", "navigator"]) delete (globalThis as any)[g];
+
+  expect(views[0]!.ms).toBe(120_000);
+  expect(views.length).toBe(want.length);
+  views.forEach((v, i) => expect(v.ms!).toBeLessThanOrEqual(Math.min(want[i]!.visible, want[i]!.cap)));
 });
 
 test("T-058: a Loom Thread may not write config.json, which holds the charter", () => {

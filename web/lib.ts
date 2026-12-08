@@ -36,18 +36,30 @@ export const enc = encodeURIComponent;
  * Logs page views and clicks to the server in batches (docs/design/usage/telemetry.md). A link is named by
  * the kind of page it opens and a button by its label, never by data it shows: such buttons carry `data-track`.
  */
+const IDLE_MS = 5 * 60_000;
+
 export function startTelemetry() {
   const tab = Math.random().toString(36).slice(2, 10);
   let queue: object[] = [];
   const path = () => location.hash.split("?")[0] || "#/";
   let route = path();
-  let since = Date.now();
+  // A view's `ms` is the owner's time on it, not how long the tab stayed open: a hidden tab adds nothing,
+  // and a visible one adds at most IDLE_MS after each input, so a screen left on is not counted.
+  let ms = 0, last = Date.now(), shown = !document.hidden;
+  const tick = () => {
+    const now = Date.now();
+    if (shown) ms += Math.min(now - last, IDLE_MS);
+    last = now;
+    shown = !document.hidden;
+  };
+  for (const e of ["visibilitychange", "pointerdown", "pointermove", "keydown", "wheel", "scroll"]) document.addEventListener(e, tick, { capture: true, passive: true });
   queue.push({ ev: "view", tab, route });
   window.addEventListener("hashchange", () => {
     if (path() === route) return; // Only the query changed: a drawer opened or closed.
-    queue.push({ ev: "view", tab, route: path(), from: route, ms: Date.now() - since });
+    tick();
+    queue.push({ ev: "view", tab, route: path(), from: route, ms });
     route = path();
-    since = Date.now();
+    ms = 0;
   });
   document.addEventListener("click", (e) => {
     const el = (e.target as Element).closest?.("button, a, [role=button]");

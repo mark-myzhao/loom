@@ -17,7 +17,7 @@ One file per local day, `telemetry/2026-11-25.jsonl`, one event per line. Every 
 
 | `ev` | Recorded by | Extra fields |
 | --- | --- | --- |
-| `view` | Web, on every route change | `route` (the hash with ids kept, e.g. `#/p/loom/T-012`), `from`, `ms` spent on `from` |
+| `view` | Web, on every route change | `route` (the hash with ids kept, e.g. `#/p/loom/T-012`), `from`, `ms` spent on `from`: visible time only, and at most 5 minutes after each input or reveal, so a hidden tab or a screen left on adds nothing |
 | `click` | Web, one listener on `document` for buttons and links | `route`, `label`: the element's `data-track`; for a link, the kind of page it opens (`link task`); else `aria-label`, `title` or its text, cut to 40 characters |
 | `api` | Server, in `fetch`, for every request that is not a `GET` | `method`, `path` (ids kept, query dropped), `status`, `ms`, `actor` (`owner` when the owner token matched, else `agent`), `len` (body length in characters) |
 | `run.start` | Server, `runStarted` | `run`, `kind`, `project`, `taskId` |
@@ -80,5 +80,5 @@ The signals in the table above are the sources of feature proposals: a proposal 
 - **Text the owner or an agent wrote.** The task files hold it; copying it here would make a second, ungoverned copy.
 - **Sending anywhere.** Telemetry is for the owner's own retro; there is no upload and no remote.
 - **What a Thread does inside its session.** Tool calls and turns are in the run transcript; `run.end` carries the totals.
-- **Mouse movement, scroll and keystrokes.** Noise for the questions above.
+- **Mouse movement, scroll and keystrokes.** Noise for the questions above. They only keep a view's clock running; none is logged.
 - **Retention.** A day's file is a few kilobytes; delete old files by hand if they ever matter.
