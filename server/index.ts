@@ -586,7 +586,11 @@ async function startReview(m: RunMeta) {
   const url = [...prs][0]!;
   const n = url.split("/").pop();
   try {
-    const pr = JSON.parse((await gh("pr", "view", url, "--json", "state,headRefName")) ?? "{}");
+    const read = await gh("pr", "view", url, "--json", "state,headRefName");
+    // A retry whose PR GitHub could not read stays on `refusedReviews` for the next tick; a read one leaves it.
+    if (read === undefined) return;
+    store.saveState({ refusedReviews: store.loadState().refusedReviews?.filter((id) => id !== m.id) });
+    const pr = JSON.parse(read);
     // Its own PR is one whose branch, as last pushed, is its HEAD. Not its local branch's name: a build pushes
     // HEAD:<branch> from its worktree's branch, and a fix-up from a detached HEAD.
     const heads = Bun.spawnSync(["git", "rev-parse", "HEAD", `refs/remotes/origin/${pr.headRefName}`], { cwd: m.sessionCwd ?? m.spec.cwd });
@@ -602,17 +606,17 @@ async function startReview(m: RunMeta) {
 
 /**
  * On the minute tick, the reviews the charter refused start once today's spend is under the budget, so a
- * new day's budget picks them up. One whose task had a Thread since, the owner's or the Shuttle's, is dropped.
+ * new day's budget picks them up. One whose task had a Thread since, the owner's or the Shuttle's, or that is
+ * no longer on the charter's project, is dropped; `startReview` takes the rest off once it reads their PR.
  */
 async function retryRefusedReviews() {
   const ids = store.loadState().refusedReviews ?? [];
   const charter = store.loadConfig().charter;
   if (!ids.length || !charter || charterSpentToday() >= charter.dailyUsd) return;
-  store.saveState({ refusedReviews: undefined });
-  for (const m of ids.map(getRun)) {
-    if (m && !listRuns().some((r) => r.kind === "task" && r.project === m.project && r.taskId === m.taskId && r.createdAt > m.createdAt))
-      await startReview(m);
-  }
+  const due = ids.map(getRun).filter((m): m is RunMeta => m?.project === charter.project &&
+    !listRuns().some((r) => r.kind === "task" && r.project === m.project && r.taskId === m.taskId && r.createdAt > m.createdAt));
+  store.saveState({ refusedReviews: due.map((m) => m.id) });
+  for (const m of due) await startReview(m);
 }
 
 /**

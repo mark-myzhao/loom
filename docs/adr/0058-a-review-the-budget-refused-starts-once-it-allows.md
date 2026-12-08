@@ -11,7 +11,7 @@ ADR 0051 has Loom start the review of a PR a charter Thread reports, and leaves 
 
 ## Decision
 
-Loom keeps each build run whose review the charter refused, over its budget or its Thread cap, in `refusedReviews` in `state.json`. On the minute tick, once today's charter spend is under the budget, it clears the list and runs the review start again for each, with the same checks: the PR still open and still the build's HEAD. A refusal adds it back. A build whose task had any Thread since, such as a review or fix-up the owner or the Shuttle started, is dropped, as that Thread took the PR up.
+Loom keeps each build run whose review the charter refused, over its budget or its Thread cap, in `refusedReviews` in `state.json`. On the minute tick, once today's charter spend is under the budget, it runs the review start again for each, with the same checks: the PR still open and still the build's HEAD. A build leaves the list once GitHub answers for its PR, and a refusal adds it back; one whose PR GitHub could not read stays for the next tick, so an outage at the day's rollover strands nothing. A build whose task had any Thread since, such as a review or fix-up the owner or the Shuttle started, is dropped, as that Thread took the PR up.
 
 Starting a build only when the budget left can also pay for its review was rejected: a review's cost is not known before it runs, and an estimate would refuse builds the budget could have paid for.
 

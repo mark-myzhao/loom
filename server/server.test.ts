@@ -824,8 +824,13 @@ test("T-066: a build whose review the charter's budget refused gets that review 
   expect(refused()).toEqual([build.id]);
   expect(await review()).toBeUndefined();
   // The quiet end's Shuttle wake follows the refusal; it ends before the restart.
-  await Bun.sleep(300);
-  await until((await call("GET", "/state")).shuttle.id, "done");
+  const ended = (await call("GET", `/runs/${build.id}`)).endedAt;
+  const woken = async () => {
+    const s = (await call("GET", "/state")).shuttle;
+    return s?.status === "done" && s.endedAt > ended;
+  };
+  for (let i = 0; i < 200 && !(await woken()); i++) await Bun.sleep(50);
+  expect(await woken()).toBe(true);
 
   // A new day's budget: the next tick, five seconds after a start, starts the review with no word from anyone.
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2 } }, token);
