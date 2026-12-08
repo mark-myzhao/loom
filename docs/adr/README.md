@@ -60,6 +60,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0054](0054-loom-hands-each-thread-its-adr-number.md) | Loom hands each Thread its ADR number | Accepted | Built |
 | [0055](0055-the-head-read-waits-out-a-short-outage.md) | The head read waits out a short outage | Accepted | Built |
 | [0057](0057-the-config-deny-rule-stops-a-shell-only-in-the-sandbox.md) | The config.json deny rule stops a shell write only inside the sandbox | Accepted | Built |
+| [0058](0058-a-review-the-budget-refused-starts-once-it-allows.md) | A review the budget refused starts once it allows | Accepted | Built |
 
 ## Adding one
 
