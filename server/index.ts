@@ -1126,6 +1126,9 @@ async function api(req: Request, url: URL): Promise<Response> {
     return bad("malformed path");
   }
   const m = req.method;
+  // A page left open across a restart sends the last start's token: refused, so the page fetches the
+  // new one and resends, rather than the owner's "merge #n" passing silently as an agent's message.
+  if (req.headers.get("x-loom-owner") && !isOwner(req)) bad("the owner's token is from an earlier start of Loom", 403);
   const is = (method: string, ...pattern: (string | null)[]) =>
     m === method && seg.length === pattern.length && pattern.every((p, i) => p === null || p === seg[i]);
   // An agent's curl allow rule can be bent to reach any route, so the server keeps these for the owner (ADR 0026).
@@ -1173,7 +1176,9 @@ async function api(req: Request, url: URL): Promise<Response> {
     // A busy Shuttle refuses the message before Loom merges on it; lines add up until a turn hears them.
     const last = getRun(store.loadState().shuttle ?? "");
     const busy = last && (last.status === "queued" || last.status === "running");
-    if (isOwner(req) && !busy) mergedOnWord.push(...(await mergeOnOwnersWord(b.text)));
+    // An order without the owner's token merges nothing, and the Shuttle hears why, so it can tell the owner.
+    if (!busy) mergedOnWord.push(...(isOwner(req) ? await mergeOnOwnersWord(b.text)
+      : ownersMergeWord(String(b.text ?? "")).map((n) => `Loom did not merge #${n}: the message did not carry the owner's token from the dashboard page.`)));
     return json(talkToShuttle(b.text, b.fresh, override));
   }
 
