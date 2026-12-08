@@ -38,7 +38,7 @@ chmodSync(fakeClaude, 0o755);
 // others' before), any other open and clean; PR 8's head is the branch "elsewhere", any other's "build";
 // the open PRs add docs/adr/0002.
 // For the merge rule, PR 11's checks are red, 12 conflicts,
-// 13, 31 and 32 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
+// 13, 31, 32 and 36 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
 // green, clean, adds an ADR and merges. Every PR's head is HEAD, but 21's moves to MOVED after its
 // first read, so its merge fails, and 25's fails to read three times; a merge not pinned to HEAD fails.
@@ -64,7 +64,7 @@ case "$*" in
   "pr checks "*/pull/20" "*) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; }; echo pass;;
   "pr checks "*) echo pass;;
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
-  "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/3[12]" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
+  "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/3[126]" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
   "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
   "pr view "*/pull/19" --json mergeable,files") echo 'not json';;
   "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
@@ -853,6 +853,7 @@ test("T-050: the owner's \"merge #n\" merges a PR Loom refused; an agent's same 
   const detail = () => call("GET", `/projects/loom/tasks/${id}`);
   // An agent: the Shuttle's message route and a note, without the owner's token.
   await until((await call("POST", "/shuttle", { text: "merge #31" })).id, "done");
+  expect(readFileSync(sent, "utf8")).toContain("Loom did not merge #31: the message did not carry the owner's token from the dashboard page.");
   await call("POST", `/projects/loom/tasks/${id}/note`, { text: "merge #31" });
   // The owner's words that only mention merging and a PR are no order.
   await until((await call("POST", "/shuttle", { text: "merge conflicts on #31, can you look?" }, token)).id, "done");
@@ -899,6 +900,30 @@ test("T-053: a \"merge #n\" while the Shuttle is busy merges nothing and says so
   const last = readFileSync(sent, "utf8").trim().split("\n").at(-1)!;
   expect(last).toContain(merged);
   expect(last).toContain("Loom did not merge #32: it has no open refusal of that PR.");
+}, 30_000);
+
+test("T-068: the page's \"merge #n\" after Loom restarted merges the PR refused before it; a stale token is refused, not taken for an agent's", async () => {
+  const { api } = await import("../web/lib");
+  const real = globalThis.fetch;
+  globalThis.fetch = ((url: string, init?: RequestInit) => !url.startsWith("/") ? real(url, init)
+    : real(`http://127.0.0.1:${port}${url}`, { ...init, headers: { ...(init?.headers as object), "Sec-Fetch-Site": "same-origin" } })) as typeof fetch;
+  try {
+    const { id } = await review(36);
+    await Bun.sleep(300);
+    await until((await call("GET", "/state")).shuttle.id, "done");
+    // The page holds the token of the start that refused #36; then Loom restarts.
+    const stale = (await api<any>("GET", "/owner")).token;
+    await api("PUT", "/config", {});
+    await stop();
+    await start();
+    expect(await call("POST", "/shuttle", { text: "merge #36" }, stale)).toEqual({ error: "the owner's token is from an earlier start of Loom" });
+    await until((await api<any>("POST", "/shuttle", { text: "merge #36" })).id, "done");
+    expect(readFileSync(ghLog, "utf8")).toContain(`pr merge https://github.com/o/r/pull/36 --squash --delete-branch --match-head-commit ${HEAD}`);
+    expect(readFileSync(sent, "utf8").trim().split("\n").at(-1)).toContain("Loom merged https://github.com/o/r/pull/36 on the owner's word.");
+    expect((await call("GET", `/projects/loom/tasks/${id}`)).task.status).toBe("done");
+  } finally {
+    globalThis.fetch = real;
+  }
 }, 30_000);
 
 /** Commits a server/index.ts to the scratch origin's main from a second clone. */
