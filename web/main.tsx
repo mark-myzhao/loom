@@ -123,11 +123,14 @@ function App() {
     setRev((r) => r + 1);
   }, [toast]);
 
-  // The watcher's change signal: refetch the snapshot and bump the detail-view revision.
+  // The watcher's change signal: refetch the snapshot and bump the detail-view revision. Also on every
+  // (re)connect, so a page open across a restart sees what changed meanwhile and the commit Loom runs now.
   useEffect(() => {
-    refresh();
     const es = new EventSource("/api/events");
-    es.onopen = () => setConnected(true);
+    es.onopen = () => {
+      setConnected(true);
+      refresh();
+    };
     es.onmessage = () => refresh();
     es.onerror = () => setConnected(false); // EventSource reconnects by itself.
     return () => es.close();
@@ -155,6 +158,14 @@ function App() {
   // A project's tabs are one page: switching between them keeps the scroll position.
   const detail = b === "t" || b === "a";
   useScrollMemory(route.parts.slice(0, a === "p" && !detail ? 2 : 4).join("/"));
+  // Once Loom restarts on other code, the next route change reloads the page, so a web fix reaches a
+  // tab left open; a reload then, not at once, never drops what the owner is typing.
+  const loadedOn = useRef<string | undefined>(undefined);
+  loadedOn.current ??= snap?.commit;
+  const path = route.parts.join("/");
+  useEffect(() => {
+    if (snap?.commit && snap.commit !== loadedOn.current) location.reload();
+  }, [path]);
   const heading = !a ? "Today"
     : a === "shuttle" ? "Shuttle"
     : a === "activity" ? "Activity"

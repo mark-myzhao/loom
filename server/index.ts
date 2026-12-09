@@ -1081,6 +1081,7 @@ function snapshot(): Snapshot {
   } catch {}
   return {
     dataDir: DATA,
+    commit: RUNNING,
     cliModel,
     cliEffort,
     config: store.loadConfig(),

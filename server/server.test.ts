@@ -1022,6 +1022,7 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   await start();
   const [work, checkout] = clones();
   const before = head(checkout);
+  expect((await call("GET", "/state")).commit).toBeUndefined();
 
   pushServer(`throw new Error("broken on purpose");\n`);
   const broken = await review(15);
@@ -1041,6 +1042,8 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   expect(code).toBe(0);
   expect(head(checkout)).toBe(head(work));
   await start();
+  // T-076: the snapshot names the commit the restarted server runs, so an open page reloads on its next route change.
+  expect((await call("GET", "/state")).commit).toBe(head(work));
   // The question went to the task its merge named, so the main that boots settles it there.
   expect((await call("GET", `/projects/loom/tasks/${broken.id}`)).timeline.at(-1).body).toMatch(/^Loom restarted on \w+, so the question above is settled\.$/);
   // On the new code Loom wakes the Shuttle with the commit it runs, once.
