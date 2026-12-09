@@ -678,6 +678,23 @@ test("a task in review is done once every PR its report names is merged; a close
   expect(readFileSync(ghLog, "utf8")).toBe(asked);
 });
 
+test("T-075: a task with no Thread report is done once the PR its body links merges; a report's PRs take over from the body's", async () => {
+  const p = await call("POST", "/projects", { name: "Body PRs" });
+  const body = "## Context\nThe fix is https://github.com/o/r/pull/1.\n";
+  const bare = await call("POST", `/projects/${p.slug}/tasks`, { title: "Filed from an issue", status: "review", body });
+  const reported = await call("POST", `/projects/${p.slug}/tasks`, { title: "Has a report", status: "review", body });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${reported.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${reported.id}.1 | comment -->\n## Thread report\nOpened no PR.\n`);
+  const detail = (id: string) => call("GET", `/projects/${p.slug}/tasks/${id}`);
+  await call("GET", "/state");
+  for (let i = 0; i < 40 && (await detail(bare.id)).task.status !== "done"; i++) await Bun.sleep(50);
+  const done = await detail(bare.id);
+  expect(done.task.status).toBe("done");
+  expect(done.timeline.at(-1)).toMatchObject({ by: "loom", type: "comment", body: "Merged: https://github.com/o/r/pull/1." });
+  const kept = await detail(reported.id);
+  expect(kept.task.status).toBe("review");
+  expect(kept.timeline.some((e: any) => e.by === "loom")).toBe(false);
+});
+
 test("T-039: one merged PR writes one Merged event on its task, and a task reopened after it stays open across a restart", async () => {
   const p = await call("POST", "/projects", { name: "Merged once" });
   const t = await call("POST", `/projects/${p.slug}/tasks`, { title: "PR 41", status: "review" });
