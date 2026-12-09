@@ -781,7 +781,7 @@ async function gh(...args: string[]): Promise<string | undefined> {
 }
 
 /**
- * Each task in review whose latest Thread report names PRs, at most once a minute (on the minute timer,
+ * Each task in review whose latest Thread report names PRs (or, with no report, whose body does), at most once a minute (on the minute timer,
  * and when the board loads): when all of them
  * are merged into main, by Loom or by the owner's hand, the merge is recorded, and the task is done unless an
  * exit criterion is open; one merged into a stacked branch, or closed unmerged, asks the owner once.
@@ -797,10 +797,11 @@ async function seeMerges() {
       const log = store.readTimeline(slug, t.id);
       const report = log.findLast((e) => e.type === "comment" && /^T-\d+\.\d+$/.test(e.by));
       const recorded = log.filter((e) => e.by === "loom" && e.type === "comment" && e.body.startsWith("Merged")).flatMap((e) => e.body.match(PR_URL) ?? []);
-      const prs = [...new Set(report?.body.match(PR_URL) ?? [])].filter((pr) => !recorded.includes(pr));
+      // A task that never had a Thread (one filed from an issue, say) has only its body to name its PRs.
+      const prs = [...new Set((report?.body ?? t.body).match(PR_URL) ?? [])].filter((pr) => !recorded.includes(pr));
       if (!prs.length) continue;
       // A merged PR never changes its base, so after the stacked-merge question gh has nothing new to say.
-      const asked = log.filter((e) => e.by === "loom" && e.type === "question" && e.time > report!.time);
+      const asked = log.filter((e) => e.by === "loom" && e.type === "question" && e.time > (report?.time ?? ""));
       if (asked.some((e) => e.body.includes(STACKED))) continue;
       prsCheckedAt.set(key, Date.now());
       // A PR merged into a stacked branch is not on main yet, so it counts as not merged.
