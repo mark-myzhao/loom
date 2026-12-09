@@ -56,7 +56,7 @@ case "$*" in
   "pr view "*/pull/2" --json state,baseRefName"*) echo CLOSED main UNKNOWN;;
   "pr view "*/pull/[45]" --json state,baseRefName"*) echo MERGED t-001-stack UNKNOWN;;
   "pr view "*/pull/3[34]" --json state,baseRefName"*) echo OPEN main CONFLICTING 2000-01-01T00:00:00Z;;
-  "pr view "*/pull/3[57]" --json state,baseRefName"*) echo OPEN main CONFLICTING 2999-01-01T00:00:00Z;;
+  "pr view "*/pull/3[578]" --json state,baseRefName"*) echo OPEN main CONFLICTING 2999-01-01T00:00:00Z;;
   "pr view 7 --json state,headRefName") echo '{"state":"OPEN","headRefName":"fix-me"}';;
   "pr view "*/pull/44" --json state,headRefName") echo '{"state":"MERGED","headRefName":"build"}';;
   "pr view "*/pull/8" --json state,headRefName") echo '{"state":"OPEN","headRefName":"elsewhere"}';;
@@ -801,6 +801,26 @@ test("T-065: with no board open, the minute timer starts the rebase of a charter
   await start();
   for (let i = 0; i < 160 && !(await started()); i++) await Bun.sleep(50);
   expect((await call("GET", `/runs/${(await started()).detail.split("run ")[1]}`)).purpose).toBe("rebase PR #37");
+}, 30_000);
+
+test("T-074: while Loom's own rebase of a PR runs, a second rebase or fix-up of that PR is refused, naming the live run", async () => {
+  const p = await call("POST", "/projects", { name: "Twin rebases" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 1000, threads: 2 } }, token);
+  const tasks = `/projects/${p.slug}/tasks`;
+  const t = await call("POST", tasks, { title: "SLOW build", status: "review" });
+  appendFileSync(join(data, "projects", p.slug, "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/38.\n`);
+  const started = async () => (await call("GET", `${tasks}/${t.id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+  await call("GET", "/state");
+  for (let i = 0; i < 100 && !(await started()); i++) await Bun.sleep(50);
+  const run = (await started()).detail.split("run ")[1];
+  expect((await call("GET", `/runs/${run}`)).purpose).toBe("rebase PR #38");
+  const start = async (text: string) => (await tool("thread", { action: "start", project: p.slug, task: t.id, text })).text;
+  expect(await start("rebase PR #38")).toContain(`run ${run} (${t.id}, "rebase PR #38") is already on that PR`);
+  expect(await start("fix up PR #37 and PR #38: the review's findings")).toContain(`run ${run}`);
+  expect((await call("POST", `${tasks}/${t.id}/delegate`, { instructions: "rebase PR #38" }, token)).error).toContain(`run ${run}`);
+  // Another PR, even one whose number starts alike, still gets its Thread.
+  expect((await call("POST", `${tasks}/${t.id}/delegate`, { instructions: "rebase PR #381" }, token)).purpose).toBe("rebase PR #381");
 }, 30_000);
 
 test("T-066: a build whose review the charter's budget refused gets that review on the minute timer once the budget allows", async () => {
