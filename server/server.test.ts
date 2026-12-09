@@ -40,7 +40,8 @@ chmodSync(fakeClaude, 0o755);
 // commit after any rebase, the others' before), any other open and clean; PR 8's head is the branch
 // "elsewhere", 44 is merged, any other's head is "build"; the open PRs add docs/adr/0002.
 // For the merge rule, PR 11's checks are red, 12 conflicts,
-// 13, 31, 32 and 36 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
+// 13, 31, 32, 36 and 39 change a protected file, 14 an ADR already on main, 32 takes a second to merge,
+// 39's merge finds the minute check already recorded it on its task,
 // 19 answers with what is not JSON, 20's checks fail to read once and then are green; any other PR is
 // green, clean, adds an ADR and merges. Every PR's head is HEAD, but 21's moves to MOVED after its
 // first read, so its merge fails, and 25's fails to read three times; a merge not pinned to HEAD fails.
@@ -66,7 +67,7 @@ case "$*" in
   "pr checks "*/pull/20" "*) [ -e "${ghLog}.20" ] || { touch "${ghLog}.20"; exit 1; }; echo pass;;
   "pr checks "*) echo pass;;
   "pr view "*/pull/12" --json mergeable,files") echo '{"mergeable":"CONFLICTING","files":[]}';;
-  "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/3[126]" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
+  "pr view "*/pull/13" --json mergeable,files"|"pr view "*/pull/3[1269]" --json mergeable,files") echo '${files("server/permissions.ts", "MODIFIED")}';;
   "pr view "*/pull/14" --json mergeable,files") echo '${files("docs/adr/0001-first.md", "MODIFIED")}';;
   "pr view "*/pull/19" --json mergeable,files") echo 'not json';;
   "pr view "*" --json mergeable,files") echo '${files("docs/adr/0040-new.md", "ADDED")}';;
@@ -75,6 +76,8 @@ case "$*" in
   "pr view "*" --json headRefOid -q .headRefOid") echo ${HEAD};;
   "pr merge "*/pull/21" "*) exit 1;;
   "pr merge "*/pull/32" --squash --delete-branch --match-head-commit ${HEAD}") sleep 1;;
+  "pr merge "*/pull/39" --squash --delete-branch --match-head-commit ${HEAD}")
+    printf '\\n<!-- event: %s | loom | comment -->\\nMerged: https://github.com/o/r/pull/39.\\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" >> "$(grep -l pull/39 "${data}"/projects/loom/tasks/*.log.md)";;
   "pr merge "*" --squash --delete-branch --match-head-commit ${HEAD}") exit 0;;
   "pr list --state open --json files "*) echo docs/adr/0002-open.md;;
   *) exit 1;;
@@ -975,6 +978,18 @@ test("T-050: the owner's \"merge #n\" merges a PR Loom refused; an agent's same 
   await call("POST", `/projects/loom/tasks/${id}/note`, { text: "merge #31" }, token);
   expect(merges().slice(before)).toHaveLength(1);
   expect((await detail()).timeline).toContainEqual(expect.objectContaining({ by: "loom", type: "question", body: "Loom did not merge #31: it has no open refusal of that PR." }));
+}, 30_000);
+
+test("T-077: a merge on the owner's word that the minute check recorded while gh merged it is recorded once", async () => {
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const { id } = await review(39);
+  // The refusal wakes the Shuttle; let that turn end, so the owner's word is not refused as busy.
+  await Bun.sleep(300);
+  await until((await call("GET", "/state")).shuttle.id, "done");
+  await until((await call("POST", "/shuttle", { text: "merge #39" }, token)).id, "done");
+  expect(readFileSync(sent, "utf8")).toContain("Loom merged https://github.com/o/r/pull/39 on the owner's word.");
+  const { timeline } = await call("GET", `/projects/loom/tasks/${id}`);
+  expect(timeline.filter((e: any) => e.body?.startsWith("Merged")).map((e: any) => e.body)).toEqual(["Merged: https://github.com/o/r/pull/39."]);
 }, 30_000);
 
 test("T-053: a \"merge #n\" while the Shuttle is busy merges nothing and says so; one merged as a turn starts says so, and a resend keeps it for the Shuttle", async () => {
