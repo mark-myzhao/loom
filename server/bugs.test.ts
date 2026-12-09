@@ -12,7 +12,7 @@ import * as store from "./store";
 import type { Snapshot, TimelineEvent } from "./types";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Ctx, money, startTelemetry, type AppCtx } from "../web/lib";
+import { Ctx, money, reloadOnNewCode, startTelemetry, type AppCtx } from "../web/lib";
 
 // DOMPurify needs a browser window; Settings renders no markdown, so a stub lets it render here.
 mock.module("dompurify", () => ({ default: { addHook() {}, sanitize: (s: string) => s } }));
@@ -292,6 +292,32 @@ test("T-072: a page view's ms counts only visible time, at most 5 minutes after 
   expect(views[0]!.ms).toBe(120_000);
   expect(views.length).toBe(want.length);
   views.forEach((v, i) => expect(v.ms!).toBeLessThanOrEqual(Math.min(want[i]!.visible, want[i]!.cap)));
+});
+
+test("T-076: an open tab reloads at its first route change after Loom runs other code than it loaded with, and only then", () => {
+  // A fake page: hashchange listeners, a hash, and a reload that counts.
+  const on: (() => void)[] = [];
+  let reloads = 0;
+  const loc = { hash: "#/", reload: () => reloads++ };
+  Object.assign(globalThis, { window: { addEventListener: (_: string, f: () => void) => on.push(f) }, location: loc });
+  const seeCommit = reloadOnNewCode();
+
+  const loaded = pick(["a1", "b2"]);
+  let running = loaded, want = 0;
+  seeCommit(loaded);
+  for (let i = 0; i < 300; i++) {
+    const step = pick(["snapshot", "restart", "go", "drawer"] as const);
+    if (step === "snapshot") seeCommit(running);
+    else if (step === "restart") seeCommit((running = pick(["a1", "b2", "c3"])));
+    else {
+      // A drawer changes only the hash's query, which is not a route change.
+      loc.hash = step === "go" ? `#/p/loom/T-${i}` : `${loc.hash.split("?")[0]}?run=${i}`;
+      if (step === "go" && running !== loaded) want++;
+      on.forEach((f) => f());
+    }
+    expect(reloads).toBe(want);
+  }
+  for (const g of ["window", "location"]) delete (globalThis as any)[g];
 });
 
 test("T-058: a Loom Thread may not write config.json, which holds the charter", () => {

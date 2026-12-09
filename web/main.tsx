@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project, Snapshot } from "../server/types";
-import { api, Ctx, day, enc, go, hashWith, isLive, openCount, startTelemetry, useApp, useRoute, useScrollMemory, type AppCtx } from "./lib";
+import { api, Ctx, day, enc, go, hashWith, isLive, openCount, reloadOnNewCode, startTelemetry, useApp, useRoute, useScrollMemory, type AppCtx } from "./lib";
 import { SHUTTLE_PATH, Wordmark } from "./ui";
 import { Automations } from "./views/Automations";
 import { DocPage } from "./views/Doc";
@@ -117,7 +117,11 @@ function App() {
   const refresh = useCallback(() => {
     const mine = ++seq.current;
     api<Snapshot>("GET", "/state").then(
-      (s) => mine === seq.current && setSnap(s),
+      (s) => {
+        if (mine !== seq.current) return;
+        seeCommit(s.commit);
+        setSnap(s);
+      },
       (e) => toast((e as Error).message, true),
     );
     setRev((r) => r + 1);
@@ -158,14 +162,6 @@ function App() {
   // A project's tabs are one page: switching between them keeps the scroll position.
   const detail = b === "t" || b === "a";
   useScrollMemory(route.parts.slice(0, a === "p" && !detail ? 2 : 4).join("/"));
-  // Once Loom restarts on other code, the next route change reloads the page, so a web fix reaches a
-  // tab left open; a reload then, not at once, never drops what the owner is typing.
-  const loadedOn = useRef<string | undefined>(undefined);
-  loadedOn.current ??= snap?.commit;
-  const path = route.parts.join("/");
-  useEffect(() => {
-    if (snap?.commit && snap.commit !== loadedOn.current) location.reload();
-  }, [path]);
   const heading = !a ? "Today"
     : a === "shuttle" ? "Shuttle"
     : a === "activity" ? "Activity"
@@ -215,4 +211,5 @@ function App() {
 }
 
 startTelemetry();
+const seeCommit = reloadOnNewCode();
 createRoot(document.getElementById("root")!).render(<App />);

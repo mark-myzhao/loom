@@ -30,6 +30,25 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 
 export const enc = encodeURIComponent;
 
+/**
+ * Once Loom restarts on other code, the next route change reloads the page, so a web fix reaches a tab left
+ * open; a reload then, not at once, never drops what the owner is typing. Returns what each snapshot's commit
+ * is passed to; the first one is the code the tab loaded with.
+ */
+export function reloadOnNewCode() {
+  let loaded: string | undefined, running: string | undefined;
+  let route = location.hash.split("?")[0];
+  window.addEventListener("hashchange", () => {
+    if (location.hash.split("?")[0] === route) return; // Only the query changed: a drawer opened or closed.
+    route = location.hash.split("?")[0];
+    if (running && running !== loaded) location.reload();
+  });
+  return (commit?: string) => {
+    loaded ??= commit;
+    running = commit;
+  };
+}
+
 // ---------- telemetry ----------
 
 /**
