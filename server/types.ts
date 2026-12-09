@@ -264,6 +264,8 @@ export interface AppState {
   heldMerges?: Record<string, string>;
   /** Build runs whose review the charter refused, started on the minute tick once it allows (ADR 0058). */
   refusedReviews?: string[];
+  /** Ended runs whose review start a restart cut off; the next server starts them (ADR 0060). */
+  reviewsDue?: string[];
 }
 
 /** A Thread's state, never stored: derived from its run and the timeline (states.md). */

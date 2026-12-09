@@ -583,6 +583,12 @@ function needsShuttle(r: RunMeta): boolean {
  * no review that could merge it here. A start the charter refuses is kept in `refusedReviews` and tried
  * again once it allows (ADR 0058), since no Shuttle turn may come to start it.
  */
+/**
+ * Ended runs whose end has not yet reached `startReview`. The restart on main runs first and exits once no
+ * run is live, which a Thread's end just made true; it hands these to the next server (ADR 0060).
+ */
+const unreviewed = new Set<string>();
+
 async function startReview(m: RunMeta) {
   if (m.kind !== "task" || m.status !== "done" || !m.project || !m.taskId || /^review PR #/i.test(m.purpose ?? "")) return;
   if (m.project !== store.loadConfig().charter?.project) return;
@@ -1031,7 +1037,7 @@ async function restartOnMain() {
         store.appendEvent(s, i, { by: "loom", type: "comment", body: `Loom restarted on ${sha}, so the question above is settled.` });
     }
     console.log(`Restarting on ${sha}, merged for ${slug}/${id}`);
-    store.saveState({ restartedFor: `${slug}/${id}` });
+    store.saveState({ restartedFor: `${slug}/${id}`, reviewsDue: [...unreviewed] });
     process.exit(0);
   } finally {
     restarting = false;
@@ -1356,11 +1362,12 @@ initRuns(notify, {
   finished: (m, lines) => {
     runFinished(m, lines);
     merging++;
+    unreviewed.add(m.id);
     // The Shuttle is woken after the merge rule and a restart, so it hears a refusal, and a restart's own wake-up replaces this one.
     // A failed merge or restart still wakes it.
     const log = (e: unknown) => console.error(`after run ${m.id}:`, (e as Error).message);
     // The review starts before the wake-up, so a quiet end sees it live.
-    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch(log).then(() => startReview(m)).then(() => {
+    void mergeOnApprove(m).finally(() => merging--).then(restartOnMain).catch(log).then(() => startReview(m)).finally(() => unreviewed.delete(m.id)).then(() => {
       if (m.kind === "task" || m.kind === "shuttle") wakeShuttle();
     }).catch(log);
   },
@@ -1403,10 +1410,13 @@ const server = Bun.serve({
 console.log(`Loom is running at http://127.0.0.1:${PORT}  (data: ${DATA})`);
 
 // Started again on merged code: the Shuttle hears it now, so a follow-on waiting for the merge starts on it.
-// Cleared first, so a crash in the wake-up does not repeat it (ADR 0044).
-restartedFor = store.loadState().restartedFor;
+// Cleared first, so a crash in the wake-up does not repeat it (ADR 0044). The reviews the restart cut
+// off start before it, so the Shuttle sees them live (ADR 0060).
+const { restartedFor: restarted, reviewsDue = [] } = store.loadState();
+restartedFor = restarted;
 if (restartedFor) {
-  store.saveState({ restartedFor: undefined });
+  store.saveState({ restartedFor: undefined, reviewsDue: undefined });
+  for (const m of reviewsDue.map(getRun)) if (m) await startReview(m);
   wakeShuttle();
 }
 // Merges an older server held for this code: decided now, at the heads their reviews ended on (ADR 0052).
