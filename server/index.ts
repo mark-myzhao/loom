@@ -276,6 +276,12 @@ function delegate(slug: string, taskId: string, body: { repoPath?: unknown; inst
   // Any caller but the owner is taken for the Shuttle, which starts a Thread only while answering a
   // message in which the owner asked for it (ADR 0027), or, woken, one they approved in advance (ADR 0032),
   // or under the charter (ADR 0036).
+  // A PR takes one rebase or fix-up Thread at a time, whoever starts it: a second reaches the same tree,
+  // pushes nothing and holds a charter slot other PRs wait on (ADR 0059).
+  const prsOf = (s = ""): string[] => /^(?:fix up|rebase) PR #\d+(?: and PR #\d+)*/i.exec(s.trim())?.[0].match(/\d+/g) ?? [];
+  const prs = prsOf(typeof body.instructions === "string" ? body.instructions : "");
+  const twin = prs.length ? findLiveRun((m) => m.kind === "task" && m.project === slug && prsOf(m.purpose).some((n) => prs.includes(n))) : undefined;
+  if (twin) bad(`run ${twin.id} (${twin.title.split(":")[0]}, "${twin.purpose}") is already on that PR; start this when it ends`, 409);
   const charter = by !== "me" && shuttleMayStart(slug, taskId, by === "loom");
   const p = readableProject(slug);
   const tasks = store.listTasks(slug);
