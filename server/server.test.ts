@@ -1087,10 +1087,14 @@ test("a server that nothing would start again keeps running on a main that boots
   const [work, checkout] = clones();
   const rootLog = () => readFileSync(join(data, "projects", "loom", "tasks", "T-000.log.md"), "utf8");
   const unsupervised = "Loom kept running the old code: the merged main is checked out, but no launchd service starts Loom again after it exits";
+  // T-056's unsupervised server may have asked this already, so count this server's question, not any.
+  const asked = () => rootLog().split(unsupervised).length - 1;
+  const before = asked();
   pushServer(`// v4\n${serves}`);
   await stop();
   await start(data, "");
-  for (let i = 0; i < 400 && !rootLog().includes(unsupervised); i++) await Bun.sleep(100);
+  for (let i = 0; i < 400 && asked() === before; i++) await Bun.sleep(100);
+  expect(asked()).toBe(before + 1);
   expect(rootLog()).toContain(`| loom | question -->\n${unsupervised}`);
   expect(server!.exitCode).toBeNull();
   expect(head(checkout)).toBe(head(work));
@@ -1099,7 +1103,7 @@ test("a server that nothing would start again keeps running on a main that boots
   const named = await review(18);
   await Bun.sleep(3_000);
   expect((await call("GET", `/projects/loom/tasks/${named.id}`)).timeline.filter((e: any) => e.type === "question")).toHaveLength(0);
-  expect(rootLog().split(unsupervised)).toHaveLength(2);
+  expect(asked()).toBe(before + 1);
   expect(server!.exitCode).toBeNull();
   // Started on main again, so the next test's merges are not held for code older than main.
   await stop();
