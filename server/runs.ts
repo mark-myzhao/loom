@@ -375,12 +375,14 @@ async function execute(a: Active, job: Job) {
 
 async function finish(a: Active, status: RunStatus, error?: string) {
   const { meta } = a;
-  meta.status = status;
-  meta.endedAt = nowIso();
-  if (error) meta.error = error;
-  emit(a, { type: "dash_end", status, time: meta.endedAt, ...(error ? { error } : {}) });
+  const endedAt = nowIso();
+  emit(a, { type: "dash_end", status, time: endedAt, ...(error ? { error } : {}) });
   account(meta, a.lines);
   await a.writes;
+  // Ended only once its transcript is written: a note sent on seeing "done" must find the run out of `active`.
+  meta.status = status;
+  meta.endedAt = endedAt;
+  if (error) meta.error = error;
   a.proc = undefined;
   a.input = undefined;
   active.delete(meta.id);
