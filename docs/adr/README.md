@@ -62,6 +62,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0057](0057-the-config-deny-rule-stops-a-shell-only-in-the-sandbox.md) | The config.json deny rule stops a shell write only inside the sandbox | Accepted | Built |
 | [0058](0058-a-review-the-budget-refused-starts-once-it-allows.md) | A review the budget refused starts once it allows | Accepted | Built |
 | [0059](0059-one-rebase-or-fix-up-thread-per-pr-at-a-time.md) | One rebase or fix-up Thread per PR at a time | Accepted | Built |
+| [0060](0060-a-review-a-restart-cut-off-starts-after-it.md) | A review a restart cut off starts after it | Accepted | Built |
 
 ## Adding one
 

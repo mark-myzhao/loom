@@ -1190,6 +1190,34 @@ test("T-056: no PR is merged by code older than main's last merge; an approved o
   expect(JSON.parse(readFileSync(join(data, "state.json"), "utf8")).heldMerges).toBeUndefined();
 }, 60_000);
 
+test("T-078: a charter Thread that ends reporting its PR as Loom restarts on a new main gets its review on the new server", async () => {
+  const [work, checkout] = clones();
+  const t = await call("POST", "/projects/loom/tasks", { title: "SLOWER build" });
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  await call("PUT", "/config", { charter: { project: "loom", dailyUsd: 25, threads: 2 } }, token);
+  const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
+  for (const args of [["init", "-q", "-b", "build"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"], ["update-ref", "refs/remotes/origin/build", "HEAD"]])
+    Bun.spawnSync(["git", ...args], { cwd: repo });
+  const review = async () => (await call("GET", `/projects/loom/tasks/${t.id}`)).timeline.find((e: any) => e.by === "loom" && e.detail?.startsWith("started"));
+
+  // Main moves while the build runs, so its end is what lets Loom restart, before its review could start.
+  const build = await call("POST", `/projects/loom/tasks/${t.id}/delegate`, { repoPath: repo, worktree: false }, token);
+  await until(build.id, "running");
+  pushServer(`// v6\n${serves}`);
+  appendFileSync(join(data, "projects", "loom", "tasks", `${t.id}.log.md`), `\n<!-- event: ${new Date().toISOString()} | ${t.id}.1 | comment -->\n## Thread report\nOpened https://github.com/o/r/pull/39.\n`);
+  const code = await Promise.race([server!.exited, Bun.sleep(40_000).then(() => "still running")]);
+  expect(code).toBe(0);
+  expect(head(checkout)).toBe(head(work));
+  expect(await Bun.file(join(data, "state.json")).json()).toMatchObject({ reviewsDue: [build.id] });
+
+  // The new server starts the review itself, and the list is spent.
+  await start();
+  for (let i = 0; i < 100 && !(await review()); i++) await Bun.sleep(50);
+  const run = await call("GET", `/runs/${(await review()).detail.split("run ")[1]}`);
+  expect([run.purpose, run.charter]).toEqual(["review PR #39", true]);
+  expect((await Bun.file(join(data, "state.json")).json()).reviewsDue).toBeUndefined();
+}, 60_000);
+
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */
 async function tool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
   const { result } = await call("POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
