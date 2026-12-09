@@ -802,7 +802,7 @@ async function seeMerges() {
       if (t.status !== "review" || Date.now() - (prsCheckedAt.get(key) ?? 0) < 60_000) continue;
       const log = store.readTimeline(slug, t.id);
       const report = log.findLast((e) => e.type === "comment" && /^T-\d+\.\d+$/.test(e.by));
-      const recorded = log.filter((e) => e.by === "loom" && e.type === "comment" && e.body.startsWith("Merged")).flatMap((e) => e.body.match(PR_URL) ?? []);
+      const recorded = mergedPRs(log);
       // A task that never had a Thread (one filed from an issue, say) has only its body to name its PRs.
       const prs = [...new Set((report?.body ?? t.body).match(PR_URL) ?? [])].filter((pr) => !recorded.includes(pr));
       if (!prs.length) continue;
@@ -888,8 +888,18 @@ async function mergeOnApprove(m: RunMeta, held?: string) {
   recordMerge(slug, id, `Merged ${url} on ${reviewer}'s approve.`);
 }
 
-/** A merge on its task: done only when every exit criterion is ticked (ADR 0047). */
+/** The PRs a timeline already records as merged. */
+function mergedPRs(log: ReturnType<typeof store.readTimeline>): string[] {
+  return log.filter((e) => e.by === "loom" && e.type === "comment" && e.body.startsWith("Merged")).flatMap((e) => e.body.match(PR_URL) ?? []);
+}
+
+/**
+ * A merge on its task: done only when every exit criterion is ticked (ADR 0047). Recorded once: the
+ * minute check and a merge call can both see one merge, each having read the timeline before awaiting gh.
+ */
 function recordMerge(slug: string, id: string, comment: string) {
+  const recorded = mergedPRs(store.readTimeline(slug, id));
+  if ((comment.match(PR_URL) ?? []).every((pr) => recorded.includes(pr))) return;
   const exit = store.countChecklist(store.extractSection(store.readTask(slug, id)?.body ?? "", "Exit criteria"));
   const open = exit.total - exit.checked;
   store.patchTask(slug, id, { status: open ? "review" : "done", comment: `${comment}${open ? ` ${open} exit criteria still open, so it stays in review.` : ""}` }, "loom");
@@ -913,7 +923,7 @@ async function mergeOnOwnersWord(text: unknown): Promise<string[]> {
   for (const n of ownersMergeWord(typeof text === "string" ? text : "")) {
     const asked = store.listTasks(LOOM_PROJECT).flatMap((t) => {
       const log = store.readTimeline(LOOM_PROJECT, t.id);
-      const merged = log.filter((e) => e.by === "loom" && e.type === "comment" && e.body.startsWith("Merged")).flatMap((e) => e.body.match(PR_URL) ?? []);
+      const merged = mergedPRs(log);
       return log.filter((e) => e.by === "loom" && e.type === "question")
         .map((e) => /^Loom did not merge (\S+\/pull\/(\d+)): .* merges it at ([0-9a-f]{40}),/.exec(e.body))
         .filter((m) => m?.[2] === n && !merged.includes(m[1]!))
