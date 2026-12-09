@@ -1,7 +1,7 @@
 // Runs the real server on a scratch data directory, with a stand-in for the claude binary.
 
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1069,6 +1069,18 @@ test("after a merge Loom restarts on the new main only once it boots; a main tha
   expect(readFileSync(join(data, "runs", `${woke.id}.jsonl`), "utf8")).toContain(`Loom restarted on ${sha}, merged for loom/${fixed.id}: Threads started now run on it.`);
   expect(JSON.parse(readFileSync(join(data, "state.json"), "utf8")).restartedFor).toBeUndefined();
 }, 90_000);
+
+test("T-076: the snapshot names the commit the server started on, and none without a checkout, so an open page can tell new code", async () => {
+  const checkout = clones()[1];
+  expect((await call("GET", "/state")).commit).toBe(head(checkout));
+  await stop();
+  renameSync(checkout, `${checkout}.away`);
+  await start();
+  expect((await call("GET", "/state")).commit).toBeUndefined();
+  await stop();
+  renameSync(`${checkout}.away`, checkout);
+  await start();
+});
 
 test("a main moved outside Loom, as by the owner's merge on GitHub, restarts Loom too; one that does not boot asks on the project", async () => {
   const [work, checkout] = clones();

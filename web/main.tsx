@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project, Snapshot } from "../server/types";
-import { api, Ctx, day, enc, go, hashWith, isLive, openCount, startTelemetry, useApp, useRoute, useScrollMemory, type AppCtx } from "./lib";
+import { api, Ctx, day, enc, go, hashWith, isLive, openCount, reloadOnNewCode, startTelemetry, useApp, useRoute, useScrollMemory, type AppCtx } from "./lib";
 import { SHUTTLE_PATH, Wordmark } from "./ui";
 import { Automations } from "./views/Automations";
 import { DocPage } from "./views/Doc";
@@ -117,17 +117,24 @@ function App() {
   const refresh = useCallback(() => {
     const mine = ++seq.current;
     api<Snapshot>("GET", "/state").then(
-      (s) => mine === seq.current && setSnap(s),
+      (s) => {
+        if (mine !== seq.current) return;
+        seeCommit(s.commit);
+        setSnap(s);
+      },
       (e) => toast((e as Error).message, true),
     );
     setRev((r) => r + 1);
   }, [toast]);
 
-  // The watcher's change signal: refetch the snapshot and bump the detail-view revision.
+  // The watcher's change signal: refetch the snapshot and bump the detail-view revision. Also on every
+  // (re)connect, so a page open across a restart sees what changed meanwhile and the commit Loom runs now.
   useEffect(() => {
-    refresh();
     const es = new EventSource("/api/events");
-    es.onopen = () => setConnected(true);
+    es.onopen = () => {
+      setConnected(true);
+      refresh();
+    };
     es.onmessage = () => refresh();
     es.onerror = () => setConnected(false); // EventSource reconnects by itself.
     return () => es.close();
@@ -204,4 +211,5 @@ function App() {
 }
 
 startTelemetry();
+const seeCommit = reloadOnNewCode();
 createRoot(document.getElementById("root")!).render(<App />);

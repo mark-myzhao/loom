@@ -297,6 +297,8 @@ export interface ProjectSnapshot extends Project {
 /** GET /api/state */
 export interface Snapshot {
   dataDir: string;
+  /** The commit the server started on; none when its checkout is not a clone. An open page reloads when it changes. */
+  commit?: string;
   config: Config;
   /** Today's cost of the runs started under the charter, in USD, checked against charter.dailyUsd. */
   charterSpent: number;
