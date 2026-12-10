@@ -25,6 +25,13 @@ const GH_READ = ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh p
   "gh workflow list", "gh workflow view", "gh issue list", "gh issue view", "gh repo view", "gh release list",
   "gh release view", "gh search", "gh status", "gh help"];
 
+/**
+ * Read-only commands safe to run unsandboxed (ADR 0035), GitHub reads included. No find, sed, awk, rg
+ * or git log: unsandboxed, each can write a file or run a program.
+ */
+const SHELL_READ = ["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status", ...GH_READ]
+  .map((c) => `Bash(${c}:*)`);
+
 /** Reader runs (ingest and automations): every read tool, Write and Edit, no shell. */
 export const READER_PERMISSIONS = {
   permissionMode: "acceptEdits",
@@ -34,13 +41,15 @@ export const READER_PERMISSIONS = {
 };
 
 /**
- * The charter's daily retro is a reader run that also reads usage and telemetry (ADR 0039); dontAsk
- * refuses every other command, which acceptEdits would let through when read-only.
+ * A Claude automation is a reader run that may also run the read-only commands, so a saved sync can
+ * read GitHub with gh (ADR 0062); the charter's retro also reads usage and telemetry (ADR 0039).
+ * dontAsk refuses every other command, which acceptEdits would let through when read-only.
  */
-export function retroPermissions(reader: { allowedTools: string[]; disallowedTools: string[] }) {
+export function automationPermissions(reader: { allowedTools: string[]; disallowedTools: string[] }, retro: boolean) {
   return {
     permissionMode: "dontAsk",
-    allowedTools: [...reader.allowedTools, "Bash(bun run usage:*)", "Bash(bun run telemetry:*)"],
+    allowedTools: [...reader.allowedTools, ...SHELL_READ,
+      ...(retro ? ["Bash(bun run usage:*)", "Bash(bun run telemetry:*)"] : [])],
     disallowedTools: reader.disallowedTools.filter((t) => t !== "Bash"),
   };
 }
@@ -60,14 +69,12 @@ export const THREAD_PERMISSIONS = {
 
 /**
  * The Shuttle changes files only through Loom's tools (ADR 0031) and reads freely (ADR 0041). Bash runs
- * only the read-only commands listed, GitHub reads included; any other is refused (ADR 0035). No find,
- * sed, awk, rg or git log: unsandboxed, each can write a file or run a program.
+ * only the read-only commands listed; any other is refused (ADR 0035).
  */
 export const SHUTTLE_PERMISSIONS = {
   permissionMode: "default",
   tools: ["Read", "Glob", "Grep", "Bash", "WebFetch", "WebSearch"],
-  allowedTools: ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "mcp__loom",
-    ...["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status", ...GH_READ].map((c) => `Bash(${c}:*)`)],
+  allowedTools: ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "mcp__loom", ...SHELL_READ],
 };
 
 /** The project whose Threads develop Loom itself and get the limits below in place of config.agent's. */
@@ -174,9 +181,18 @@ export async function mergeRefusal(
   }
   const pr = JSON.parse((await gh("pr", "view", url, "--json", "mergeable,files")) ?? "{}");
   if (pr.mergeable !== "MERGEABLE") return "it does not merge cleanly";
-  const touched = (pr.files ?? []).filter((f: { path: string; changeType: string }) =>
-    PROTECTED.test(f.path) || (ADR.test(f.path) && f.changeType !== "ADDED"));
-  if (touched.length) return `it changes protected paths: ${touched.map((f: { path: string }) => f.path).join(", ")}`;
+  const files: { path: string; changeType: string }[] = pr.files ?? [];
+  // An old ADR's Status line is updated in place when a new one amends it (docs/adr/README.md), so a
+  // change to only that line reverses no decision (ADR 0062). Lines count from the first hunk on.
+  const diff = files.some((f) => ADR.test(f.path) && f.changeType === "MODIFIED") ? (await gh("pr", "diff", url)) ?? "" : "";
+  const statusOnly = (path: string) => {
+    const file = diff.split(/^diff --git /m).find((d) => d.startsWith(`a/${path} b/${path}\n`)) ?? "";
+    const lines = file.slice(file.indexOf("\n@@") + 1).split("\n").filter((l) => /^[+-]/.test(l));
+    return lines.length > 0 && lines.every((l) => /^[+-]- Status: /.test(l));
+  };
+  const touched = files.filter((f) => PROTECTED.test(f.path)
+    || (ADR.test(f.path) && f.changeType !== "ADDED" && !(f.changeType === "MODIFIED" && statusOnly(f.path))));
+  if (touched.length) return `it changes protected paths: ${touched.map((f) => f.path).join(", ")}`;
   return undefined;
 }
 

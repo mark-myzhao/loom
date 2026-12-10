@@ -14,7 +14,7 @@ The owner set two hard constraints on Loom developing itself: "you are not allow
 | Thread on project `loom` | the safe Bash list below, and no other command | shell writes and programs |
 | Thread on project `loom` | Claude Code's Bash sandbox (Seatbelt on macOS), with `sandbox.filesystem.allowWrite` naming only the two folders and no unsandboxed retry | writes made by code the Thread runs: `bun test`, a test helper, `git diff --output` |
 | Thread on project `loom` | `TMPDIR`, `BUN_INSTALL_CACHE_DIR` and `XDG_CACHE_HOME` pointed at `APP_ROOT/.tmp` (gitignored); `GH_NO_UPDATE_NOTIFIER=1` | tests that use `tmpdir()`, and tools writing to `/var/folders` or `~` (gh caches a `run view --log` zip under `~/.cache`) |
-| retro run | Bash only for `bun run usage` and `bun run telemetry` | other commands |
+| Claude automation | `dontAsk`, and Bash only for the Shuttle's read-only commands and GitHub reads (ADR 0062); the retro also `bun run usage` and `bun run telemetry` | other commands |
 
 The sandbox is the layer that makes running tests safe, because a test is code the Thread wrote. If the installed Claude Code cannot confine Bash writes this way, `git log`, `git diff` and the `bun` rules leave the list: each can write anywhere through `--output` or through code. Threads on other projects keep `config.agent`'s permissions.
 
@@ -53,14 +53,14 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 
 ## Reads are open (ADR 0041)
 
-Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, ToolSearch, the MCP resource readers and the read calls of the claude.ai connectors (Claude Docs, Google Docs, Drive, Sheets, Slides). A Thread on `loom` also gets `Agent`, so a skill's subagents run under the same limits. The Shuttle gets the GitHub reads above as Bash rules, beside its ADR 0035 list, and WebFetch and WebSearch; it is not sandboxed, so `git log`, `git diff` and `sort` stay off its list. Reader runs keep no shell. `dontAsk` refuses even a listed read such as `ls` or `head` on a path outside the session's working directories, so a Thread on `loom` gets the app root and the data folder by `--add-dir` beside its project folder. The Shuttle's prompt rules out `for` and `while` loops, which Claude Code refuses because it cannot vet their bodies. Saved `allowedTools` in `config.json` add to these defaults rather than replace them, so a read tool added here reaches settings saved earlier; the reader's `disallowedTools` takes one away.
+Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, ToolSearch, the MCP resource readers and the read calls of the claude.ai connectors (Claude Docs, Google Docs, Drive, Sheets, Slides). A Thread on `loom` also gets `Agent`, so a skill's subagents run under the same limits. The Shuttle gets the GitHub reads above as Bash rules, beside its ADR 0035 list, and WebFetch and WebSearch; it is not sandboxed, so `git log`, `git diff` and `sort` stay off its list. Ingest runs keep no shell; a Claude automation gets the Shuttle's read-only commands, GitHub reads included, under `dontAsk`, so a saved sync can read GitHub with `gh` (ADR 0062). `dontAsk` refuses even a listed read such as `ls` or `head` on a path outside the session's working directories, so a Thread on `loom` gets the app root and the data folder by `--add-dir` beside its project folder. The Shuttle's prompt rules out `for` and `while` loops, which Claude Code refuses because it cannot vet their bodies. Saved `allowedTools` in `config.json` add to these defaults rather than replace them, so a read tool added here reaches settings saved earlier; the reader's `disallowedTools` takes one away.
 
 ## The writes each run needs
 
 | Run | Write | Allowed by |
 | --- | --- | --- |
 | Shuttle | tasks, timelines, memory, notes, SHUTTLE.md | Loom's MCP tools (ADR 0031) |
-| ingest and automations | files in the data folder | Write and Edit (`acceptEdits`) |
+| ingest and automations | files in the data folder | Write and Edit (`acceptEdits` for ingest, `dontAsk` for automations) |
 | Thread on `loom` | task file, timeline, artifacts, memory | `Edit(//<DATA>/**)`, or the `APP_ROOT` rule when `DATA` lies inside it |
 | Thread on `loom` | worktree files, commits | `Edit(//<APP_ROOT>/**)`, `git add`, `git commit`; the sandbox lets `.git` be written |
 | Thread on `loom` | push, PR, PR comment | `git push -u origin`, `gh pr create`, `gh pr comment`, `gh pr edit`; network to GitHub through the sandbox proxy. The sandbox keeps `.git/config` read-only, so `-u` pushes but cannot record the upstream; later pushes name the branch |

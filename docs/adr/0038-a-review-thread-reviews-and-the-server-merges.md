@@ -1,6 +1,6 @@
 # 0038. A review Thread reviews and Loom's server merges
 
-- Status: Accepted
+- Status: Accepted; amended by 0062
 - Date: 2026-11-28
 - Implementation: Decided
 - Design: [develop/pipeline.md](../design/develop/pipeline.md)
