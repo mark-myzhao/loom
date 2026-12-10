@@ -1241,7 +1241,7 @@ async function tool(name: string, args: Record<string, unknown>): Promise<{ text
 
 test("the Shuttle's tools answer a write with only the id and what changed", async () => {
   const { result } = await call("POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" });
-  expect(result.tools.map((t: any) => t.name)).toEqual(["task", "memory", "thread", "ingest", "look"]);
+  expect(result.tools.map((t: any) => t.name)).toEqual(["task", "memory", "thread", "automation", "ingest", "look"]);
   const p = await call("POST", "/projects", { name: "Tools" });
   const body = "## Context\nA long body the answer leaves out.\n\n## Things to do\n- [ ] Book the venue\n";
   expect(await tool("task", { project: p.slug, title: "Plan the party", body })).toEqual({ text: "T-001 created" });
@@ -1255,6 +1255,28 @@ test("the Shuttle's tools answer a write with only the id and what changed", asy
   expect(readFileSync(join(data, "SHUTTLE.md"), "utf8")).toBe("Reply in bullets.\n");
   expect((await tool("memory", { body: "x\n".repeat(41) })).text).toBe("the notebook is at most 40 lines");
   expect((await tool("thread", { action: "start", project: p.slug, task: "T-001", text: "go" })).text).toBe("the Shuttle starts a Thread only while answering the owner");
+});
+
+test("T-079: the Shuttle saves a Claude automation on the owner's word, signed by it, and nothing it may not", async () => {
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const mine = await call("POST", "/automations", { name: "Backup", kind: "command", run: "true" }, token);
+  expect(mine.savedBy).toBe("me");
+  const refused = "the Shuttle saves an automation only while answering the owner";
+  expect((await tool("automation", { name: "Digest", run: "Sum up." })).text).toBe(refused);
+
+  const asked = await call("POST", "/shuttle", { text: "SLOW set up the digest for me" });
+  await until(asked.id, "running");
+  const added = (await tool("automation", { name: "Digest", run: "Sum up.", kind: "command", time: "23:59" })).text;
+  const id = /^automation (\w+) added: "Digest", daily at 23:59$/.exec(added)?.[1];
+  expect(id).toBeDefined();
+  expect((await tool("automation", { id, run: "Sum up the links." })).text).toBe(`automation ${id} changed: "Digest", daily at 23:59`);
+  expect((await tool("automation", { id: mine.id, run: "rm -rf ~" })).text).toBe("that automation is the owner's to change");
+  await until(asked.id, "done");
+
+  const saved = (await call("GET", "/state")).automations.find((x: any) => x.id === id);
+  expect(saved).toMatchObject({ kind: "claude", run: "Sum up the links.", time: "23:59", enabled: true, savedBy: "shuttle" });
+  expect(Date.now() - Date.parse(saved.savedAt)).toBeLessThan(60_000);
+  expect((await tool("automation", { id, run: "Something else." })).text).toBe(refused);
 });
 
 test("T-046: a session the API overloads carries on once, and still waits out a usage limit after it", async () => {

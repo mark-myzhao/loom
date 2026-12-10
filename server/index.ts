@@ -727,6 +727,16 @@ async function shuttleTool(name: string, a: Record<string, any>): Promise<string
     const run = delegate(slug(), id, { instructions: a.text }, "shuttle");
     return `${threadsOf(slug(), id).find((t) => t.run.id === run.id)?.address ?? id} started, run ${run.id}`;
   }
+  if (name === "automation") {
+    // On the owner's word only, and only a Claude prompt: a command automation runs a shell, which the
+    // Shuttle has not; the charter's retro stays the owner's, set in Settings (ADR 0050, 0061).
+    if (getRun(store.loadState().shuttle ?? "")?.status !== "running" || woken) bad("the Shuttle saves an automation only while answering the owner", 403);
+    const { id, ...fields } = a;
+    const old = id ? store.listAutomations().find((x) => x.id === id) ?? bad("no such automation", 404) : undefined;
+    if (old?.kind === "command" || (id && id === store.loadConfig().charter?.retro)) bad("that automation is the owner's to change", 403);
+    const saved = saveAutomation(id, { ...old, ...fields, kind: "claude" }, "shuttle");
+    return `automation ${saved.id} ${old ? "changed" : "added"}: "${saved.name}", ${saved.time && saved.enabled ? `daily at ${saved.time}` : "on demand"}`;
+  }
   if (name === "ingest") return `ingest started, run ${(await ingest(a.text, a.project)).id}`;
   if (name === "look") {
     if (a.run) {
@@ -1083,8 +1093,8 @@ function scheduleTick() {
 }
 
 /** An automation saved after its time of day waits for tomorrow instead of firing at the next tick. */
-function saveAutomation(id: string | undefined, input: Record<string, unknown>): Automation {
-  const a = store.saveAutomation(id, input);
+function saveAutomation(id: string | undefined, input: Record<string, unknown>, by: string): Automation {
+  const a = store.saveAutomation(id, input, by);
   if (a.time && a.time <= hhmm()) markRan(a.id);
   return a;
 }
@@ -1243,8 +1253,8 @@ async function api(req: Request, url: URL): Promise<Response> {
     return json(talkToShuttle(b.text, b.fresh, override));
   }
 
-  if (is("POST", "automations")) return json(saveAutomation(undefined, await readBody(req)));
-  if (is("PUT", "automations", null)) return json(saveAutomation(seg[1], await readBody(req)));
+  if (is("POST", "automations")) return json(saveAutomation(undefined, await readBody(req), "me"));
+  if (is("PUT", "automations", null)) return json(saveAutomation(seg[1], await readBody(req), "me"));
   if (is("DELETE", "automations", null)) return store.deleteAutomation(seg[1]!), json({ ok: true });
   if (is("POST", "automations", null, "run"))
     return json(await runAutomation(store.listAutomations().find((a) => a.id === seg[1]) ?? bad("no such automation", 404)));

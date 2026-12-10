@@ -63,6 +63,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0058](0058-a-review-the-budget-refused-starts-once-it-allows.md) | A review the budget refused starts once it allows | Accepted | Built |
 | [0059](0059-one-rebase-or-fix-up-thread-per-pr-at-a-time.md) | One rebase or fix-up Thread per PR at a time | Accepted | Built |
 | [0060](0060-a-review-a-restart-cut-off-starts-after-it.md) | A review a restart cut off starts after it | Accepted | Built |
+| [0061](0061-the-shuttle-saves-a-claude-automation-the-owner-asks-for.md) | The Shuttle saves a Claude automation the owner asks for | Accepted | Built |
 
 ## Adding one
 
