@@ -41,10 +41,10 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0035](0035-shuttle-has-read-only-bash.md) | The Shuttle has Bash for read-only commands | Accepted | Built |
 | [0036](0036-shuttle-develops-loom-under-a-charter.md) | The Shuttle develops Loom under a charter | Accepted | Decided |
 | [0037](0037-loom-threads-write-only-inside-loom.md) | Loom's Threads write only inside Loom and run only safe Bash | Accepted; amended by 0056 | Decided |
-| [0038](0038-a-review-thread-reviews-and-the-server-merges.md) | A review Thread reviews and Loom's server merges | Accepted | Decided |
+| [0038](0038-a-review-thread-reviews-and-the-server-merges.md) | A review Thread reviews and Loom's server merges | Accepted; amended by 0062 | Decided |
 | [0039](0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md) | The retro hears the owner's feedback and keeps a scoreboard | Accepted | Decided |
 | [0040](0040-loom-makes-the-worktree-when-data-is-in-the-repo.md) | Loom makes a Thread's worktree when the data folder lies in the repository | Accepted | Built |
-| [0041](0041-reads-are-open-writes-are-listed.md) | Reads are open to every run; each write a run needs is listed | Accepted | Built |
+| [0041](0041-reads-are-open-writes-are-listed.md) | Reads are open to every run; each write a run needs is listed | Accepted; amended by 0062 | Built |
 | [0042](0042-loom-follows-origin-main-not-the-merges-it-sees.md) | Loom follows origin/main, not the merges it sees | Accepted; amended by 0043 | Built |
 | [0043](0043-loom-exits-to-restart-only-under-launchd.md) | Loom exits to restart only under launchd | Accepted | Built |
 | [0044](0044-loom-wakes-the-shuttle-after-a-restart.md) | Loom wakes the Shuttle after it restarts on merged code | Accepted | Built |
@@ -64,6 +64,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0058](0058-a-review-the-budget-refused-starts-once-it-allows.md) | A review the budget refused starts once it allows | Accepted | Built |
 | [0059](0059-one-rebase-or-fix-up-thread-per-pr-at-a-time.md) | One rebase or fix-up Thread per PR at a time | Accepted | Built |
 | [0060](0060-a-review-a-restart-cut-off-starts-after-it.md) | A review a restart cut off starts after it | Accepted | Built |
+| [0062](0062-a-status-edit-merges-and-automations-read-github.md) | An ADR Status edit merges, and Claude automations read GitHub | Accepted | Built |
 
 ## Adding one
 
