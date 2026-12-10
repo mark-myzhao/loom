@@ -34,21 +34,22 @@ Claude Code allow rules (`Bash(<prefix>:*)`). Claude Code already refuses chaine
 | --- | --- |
 | Read | `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `jq`, `diff`, `stat`, `pwd`, `date -u`, `sort`, `uniq`, `echo`, `which`, `file`, `du`, `cut`, `tr`, `comm`, `cmp`, `nl`, `basename`, `dirname`, `realpath`, `shasum`, `uname`, and exactly `printenv TMPDIR` (any other `printenv` would copy a token from Loom's environment into the transcript) |
 | Make a folder | `mkdir -p` (sandbox-bound) |
-| git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get`; each also as `git -C <app root>` and `git -C <data folder>` |
-| git, local | `git add`, `git commit`, `git switch`, `git branch`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --no-edit origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
+| Edit in place | `sed`, `awk`, `perl -pi`, `perl -0pi`, `tee` (sandbox-bound, ADR 0056) |
+| git, read | `git status`, `git diff`, `git log`, `git show`, `git rev-parse`, `git merge-base`, `git ls-files`, `git ls-tree`, `git blame`, `git grep`, `git ls-remote`, `git describe`, `git cat-file`, `git shortlog`, `git worktree list`, `git stash list`, `git config --get`; each also as `git -C <app root>` and `git -C <data folder>` |
+| git, local | `git add`, `git commit`, `git switch`, `git checkout`, `git branch`, `git stash push`/`apply`/`show`, `git -c core.editor=true rebase --continue`, `git restore`, `git mv`, `git rm`, `git merge --ff-only`, `git merge origin/main`, `git merge --no-edit origin/main`, `git merge --abort`, `git rebase origin/main`, `git rebase --continue`, `git rebase --skip`, `git rebase --abort` (with `GIT_EDITOR=true`, so `--continue` keeps the message) |
 | git, remote | `git fetch origin`, `git push origin`, `git push -u origin`, `git push -q origin`, `git push -q -u origin`, `git push --force-with-lease origin` for a rebased PR branch (branch protection keeps `main` out of reach). A prefix matches flags only in the order listed, so each form agents write is listed |
 | GitHub, read | `gh pr view`/`list`/`diff`/`checks`/`status`, `gh run list`/`view` (CI logs), `gh workflow list`/`view`, `gh issue list`/`view`, `gh repo view`, `gh release list`/`view`, `gh search`, `gh status`, `gh help` |
 | GitHub, write | `gh pr create`, `gh pr comment`, `gh pr edit`, `gh pr ready` |
-| Checks | `bun test`, `bun run typecheck`, `bun run e2e` (paid; review and Shuttle-touching changes only), `bun run usage`, `bun run telemetry` |
+| Checks | `bun test`, `bun run typecheck` (also with `--silent`), `bun run e2e` (paid; review and Shuttle-touching changes only), `bun run usage`, `bun run telemetry` |
 
 **Left out, with the reason:**
 
 - `rm`, `cp`, `mv`, `ln`, `chmod`, `touch`: these write by path. Use `git rm`, `git mv` or the Write tool.
-- `sed`, `awk`, `find`, `xargs`, `sh`, `bash`, `python3`, `node`, `bun -e`, `bunx`, `npx`: these run programs or write anywhere (ADR 0035 gives the same reasons).
+- `find`, `xargs`, `sh`, `bash`, `python3`, `node`, `perl -e`, `bun -e`, `bunx`, `npx`: these run programs or write anywhere (ADR 0035 gives the same reasons). The in-place editors above can too, but only inside the sandbox; they are listed because Threads kept needing them (ADR 0056).
 - `curl`, `wget`, `ssh`, `open`: network access and leaving the machine.
 - `bun install`, `bun add`: a new dependency is the owner's call.
 - `gh pr merge`, `gh api`, `gh auth`, `gh secret`, `gh run rerun`/`download`, `gh workflow run`, `gh repo` and `gh release` other than view and list: merging is the server's job, and the rest write beyond the PR.
-- `git config` other than `--get`, `git remote`, `git reflog`, `git reset --hard`, `git push --force` without a lease, `git stash` other than `list`: the stash is shared across worktrees, and the others rewrite settings or history.
+- `git config` other than `--get`, `git remote`, `git reflog`, `git reset --hard`, `git push --force` without a lease, `git -c` other than the editor for `rebase --continue`, `git stash pop`/`drop`/`clear`: the stash is shared across worktrees, so a Thread applies the entry it names and leaves it, and the others rewrite settings or history.
 
 ## Reads are open (ADR 0041)
 
@@ -63,7 +64,7 @@ Every kind of run gets `READ_TOOLS`: Read, Glob, Grep, WebFetch, WebSearch, Tool
 | Thread on `loom` | task file, timeline, artifacts, memory | `Edit(//<DATA>/**)`, or the `APP_ROOT` rule when `DATA` lies inside it |
 | Thread on `loom` | worktree files, commits | `Edit(//<APP_ROOT>/**)`, `git add`, `git commit`; the sandbox lets `.git` be written |
 | Thread on `loom` | push, PR, PR comment | `git push -u origin`, `gh pr create`, `gh pr comment`, `gh pr edit`; network to GitHub through the sandbox proxy. The sandbox keeps `.git/config` read-only, so `-u` pushes but cannot record the upstream; later pushes name the branch |
-| Thread on `loom` | PR and comment bodies | the Write tool into `APP_ROOT/.tmp` (gitignored, shared by every Thread, so the name starts with the Thread's address), passed with `--body-file`: the Edit rules refuse `/tmp`, and `dontAsk` refuses a `--body` with backticks it cannot vet. The brief says so |
+| Thread on `loom` | PR and comment bodies | the Write tool into `APP_ROOT/.tmp` (gitignored, shared by every Thread, so the name starts with the Thread's address), passed with `--body-file`: the Edit rules refuse `/tmp`, and `dontAsk` refuses a `--body` with backticks it cannot vet. The brief says so, and sends a commit message with `<`, `>` or backticks the same way, with `git commit -F` (a `-m` with `HEAD:<branch>` in it was refused) |
 
 ## As built
 

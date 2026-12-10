@@ -40,7 +40,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0034](0034-a-comment-wakes-threads-only-with-at-loom.md) | An owner's task-page comment reaches or wakes a Thread only when it says @loom | Accepted | Built |
 | [0035](0035-shuttle-has-read-only-bash.md) | The Shuttle has Bash for read-only commands | Accepted | Built |
 | [0036](0036-shuttle-develops-loom-under-a-charter.md) | The Shuttle develops Loom under a charter | Accepted | Decided |
-| [0037](0037-loom-threads-write-only-inside-loom.md) | Loom's Threads write only inside Loom and run only safe Bash | Accepted | Decided |
+| [0037](0037-loom-threads-write-only-inside-loom.md) | Loom's Threads write only inside Loom and run only safe Bash | Accepted; amended by 0056 | Decided |
 | [0038](0038-a-review-thread-reviews-and-the-server-merges.md) | A review Thread reviews and Loom's server merges | Accepted | Decided |
 | [0039](0039-the-retro-hears-feedback-and-keeps-a-scoreboard.md) | The retro hears the owner's feedback and keeps a scoreboard | Accepted | Decided |
 | [0040](0040-loom-makes-the-worktree-when-data-is-in-the-repo.md) | Loom makes a Thread's worktree when the data folder lies in the repository | Accepted | Built |
@@ -59,6 +59,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0053](0053-loom-rebases-a-charter-pr-that-main-left-conflicting.md) | Loom rebases a charter PR that main left conflicting | Accepted | Built |
 | [0054](0054-loom-hands-each-thread-its-adr-number.md) | Loom hands each Thread its ADR number | Accepted | Built |
 | [0055](0055-the-head-read-waits-out-a-short-outage.md) | The head read waits out a short outage | Accepted | Built |
+| [0056](0056-the-sandbox-bounds-a-loom-threads-editors.md) | The sandbox, not the command list, bounds a Loom Thread's in-place editors | Accepted | Built |
 | [0057](0057-the-config-deny-rule-stops-a-shell-only-in-the-sandbox.md) | The config.json deny rule stops a shell write only inside the sandbox | Accepted | Built |
 | [0058](0058-a-review-the-budget-refused-starts-once-it-allows.md) | A review the budget refused starts once it allows | Accepted | Built |
 | [0059](0059-one-rebase-or-fix-up-thread-per-pr-at-a-time.md) | One rebase or fix-up Thread per PR at a time | Accepted | Built |

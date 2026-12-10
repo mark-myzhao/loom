@@ -1,6 +1,6 @@
 # 0037. Loom's Threads write only inside Loom and run only safe Bash
 
-- Status: Accepted
+- Status: Accepted; amended by 0056
 - Date: 2026-11-28
 - Implementation: Decided
 - Design: [develop/constraints.md](../design/develop/constraints.md)

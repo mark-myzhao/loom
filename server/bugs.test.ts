@@ -194,6 +194,16 @@ test("T-032, T-034: a Loom Thread can finish or abort every rebase and merge it 
     expect(allows(loomRules, cmd)).toBe(true);
 });
 
+test("T-034: a Loom Thread runs the reads and worktree writes the retro of 2026-12-07 saw refused, and no stash pop, drop or other git -c", () => {
+  for (let i = 0; i < 30; i++) {
+    const ok = pick(["git ls-tree --name-only origin/main docs/adr/", "git checkout -b t-1", "git stash push -m t-1 server/index.ts",
+      "git stash apply 3f2a", "git -c core.editor=true rebase --continue", "sed -i '' -e 's/a/b/' x.ts", "awk \"NR==64\" x.md",
+      "perl -0pi -e 's{a}{b}' x.ts", "bun run --silent typecheck", `tee -a ${join(scratch, "loom-data", "T-1.log.md")}`]);
+    const no = pick(["git stash pop", "git stash drop", "git stash clear", "git -c core.sshCommand=sh fetch origin", "perl -e 'x'", "bun run --silent x", "rm x"]);
+    expect([allows(loomRules, ok), allows(loomRules, no)]).toEqual([true, false]);
+  }
+});
+
 test.failing("T-037 (open): a Loom Thread's force push is refused in every argument order, and --force-with-lease is allowed", () => {
   expect(allows(loomRules, "git push --force-with-lease origin t-1")).toBe(true);
   for (let i = 0; i < 30; i++) {
