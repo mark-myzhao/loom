@@ -1266,7 +1266,8 @@ test("T-079: the Shuttle saves a Claude automation on the owner's word, signed b
 
   const asked = await call("POST", "/shuttle", { text: "SLOW set up the digest for me" });
   await until(asked.id, "running");
-  const added = (await tool("automation", { name: "Digest", run: "Sum up.", kind: "command", time: "23:59" })).text;
+  expect((await tool("automation", { name: "Digest", run: "true", kind: "command" })).text).toBe("the Shuttle saves only a Claude prompt automation, not a command");
+  const added = (await tool("automation", { name: "Digest", run: "Sum up.", time: "23:59" })).text;
   const id = /^automation (\w+) added: "Digest", daily at 23:59$/.exec(added)?.[1];
   expect(id).toBeDefined();
   expect((await tool("automation", { id, run: "Sum up the links." })).text).toBe(`automation ${id} changed: "Digest", daily at 23:59`);

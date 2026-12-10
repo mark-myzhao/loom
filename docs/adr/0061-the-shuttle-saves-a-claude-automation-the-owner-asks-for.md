@@ -14,7 +14,7 @@ ADR 0031 left automations out of the Shuttle's tools, because a command automati
 The Shuttle gets a sixth Loom tool, `automation`, that adds an automation (no id) or changes one (an id, with only the fields that change). The server holds the limits:
 
 - **On the owner's word only.** Like recording an approval, it is accepted only while the Shuttle's run answers the owner, never in a woken turn.
-- **A Claude prompt only.** Whatever is sent, the automation saved is `kind: claude`, a reader run with no shell. The tool refuses to change a command automation, and the one the charter names as its retro, which the owner sets in Settings (ADR 0050).
+- **A Claude prompt only.** The automation saved is `kind: claude`, a reader run with no shell; a call that asks for `kind: command` is refused, not quietly turned into a Claude one. The tool also refuses to change a command automation, and the one the charter names as its retro, which the owner sets in Settings (ADR 0050).
 - **Signed.** Every automation save records `savedBy` (`me` for the owner's routes, `shuttle` for the tool) and `savedAt`; the Automations page shows "saved by the Shuttle 5m ago" on its row.
 
 The tool neither runs nor deletes an automation; those stay the owner's, on the page.

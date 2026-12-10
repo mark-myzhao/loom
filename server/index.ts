@@ -732,6 +732,7 @@ async function shuttleTool(name: string, a: Record<string, any>): Promise<string
     // Shuttle has not; the charter's retro stays the owner's, set in Settings (ADR 0050, 0061).
     if (getRun(store.loadState().shuttle ?? "")?.status !== "running" || woken) bad("the Shuttle saves an automation only while answering the owner", 403);
     const { id, ...fields } = a;
+    if (fields.kind !== undefined && fields.kind !== "claude") bad("the Shuttle saves only a Claude prompt automation, not a command", 403);
     const old = id ? store.listAutomations().find((x) => x.id === id) ?? bad("no such automation", 404) : undefined;
     if (old?.kind === "command" || (id && id === store.loadConfig().charter?.retro)) bad("that automation is the owner's to change", 403);
     const saved = saveAutomation(id, { ...old, ...fields, kind: "claude" }, "shuttle");
