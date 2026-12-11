@@ -259,8 +259,9 @@ const PROJECT = str("the project's slug");
 
 /**
  * The Loom tools the Shuttle has in place of a shell (ADR 0031): few and wide, each a write that
- * answers with only the id and what changed. No config and no automations; work it hands off goes
- * to a Thread on a task (ADR 0027). The server signs its task changes "shuttle" (ADR 0026).
+ * answers with only the id and what changed. No config, and of automations only a Claude prompt the
+ * owner asked for (ADR 0061); work it hands off goes to a Thread on a task (ADR 0027). The server
+ * signs its task changes "shuttle" (ADR 0026).
  */
 export const SHUTTLE_TOOLS = [
   {
@@ -300,6 +301,18 @@ export const SHUTTLE_TOOLS = [
       properties: {
         action: { type: "string", enum: ["start", "approve", "note", "stop"] }, project: PROJECT, task: str("T-nnn"),
         text: str("the purpose or the note"), thread: str("T-nnn.n, optional"), run: str("run id, to stop"),
+      },
+    },
+  },
+  {
+    name: "automation",
+    description: "Add an automation that runs a Claude prompt (no id), or change one (id, sending only what changes), only when the owner's message asks for it. It shows on the Automations page; it cannot run a shell command.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: str("the automation's id, to change it"), name: str("one line"), run: str("the prompt"),
+        project: str("slug of the project it runs in; omit for the data directory"),
+        time: str("local HH:MM to run every day, or empty for on demand"), enabled: { type: "boolean" },
       },
     },
   },

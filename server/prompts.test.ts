@@ -12,7 +12,7 @@ test("the Shuttle's system prompt does not change between messages", () => {
 });
 
 test("the Shuttle has a few wide tools and no shell to call routes with", () => {
-  expect(SHUTTLE_TOOLS.map((t) => t.name)).toEqual(["task", "memory", "thread", "ingest", "look"]);
+  expect(SHUTTLE_TOOLS.map((t) => t.name)).toEqual(["task", "memory", "thread", "automation", "ingest", "look"]);
   expect(shuttlePrompt(DEFAULT_CONFIG)).not.toMatch(/curl|\/api\//);
 });
 
