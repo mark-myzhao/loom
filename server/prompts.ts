@@ -28,13 +28,14 @@ const WRAP_UP =
  * The charter's daily retro hears the owner's feedback and keeps a scoreboard (ADR 0039). Loom adds
  * these passes to the owner's own retro instructions, so they hold whatever those say.
  */
-const RETRO_PASSES = `
+const retroPasses = (since: string) => `
 
 Two more passes, then file their findings with the rest:
 - Feedback. Grep the owner's lines in every Shuttle and Thread transcript since the last retro (the dash_prompt and dash_user lines of runs/*.jsonl), the owner's notes, and the timeline comments signed "me", for wishes ("I want", "can we", "why"), complaints ("you didn't see that") and a question asked twice ("status?"). Each one no open task covers is a finding that quotes the owner.
-- Scoreboard. Run \`bun run usage 1\` and \`bun run telemetry 1\` (your only Bash commands). Open the artifact with a table "Scoreboard", one row for today, and copy the earlier rows from the last retro's artifact under it, so trends show. Columns: owner messages and owner writes per merged PR; owner time on the dashboard (sum of view ms); median wait from a Thread's end to the next step; cost per merged PR; Shuttle cost per owner message; runs failed or stopped; refused tool calls per run; total tokens of a \`bun run e2e\` report filed since the last retro. Write "n/a" where today has no data.`;
+- Scoreboard. Run \`bun run usage ${since}\` and \`bun run telemetry ${since}\` (your only Bash commands; they count from the last retro's start). Open the artifact with a table "Scoreboard", one row for today, and copy the earlier rows from the last retro's artifact under it, so trends show. Columns: owner messages and owner writes per merged PR; owner time on the dashboard (sum of view ms); median wait from a Thread's end to the next step; cost per merged PR; Shuttle cost per owner message; runs failed or stopped; refused tool calls per run; total tokens of a \`bun run e2e\` report filed since the last retro. Write "n/a" where today has no data.`;
 
-export function automationPrompt(cfg: Config, text: string, p?: Project, retro = false): string {
+/** `retroSince`, given only for the charter's retro, is what its scoreboard passes to both scripts. */
+export function automationPrompt(cfg: Config, text: string, p?: Project, retroSince?: string): string {
   const where = p
     ? `the data directory of the project "${p.name}" (${projectDir(p.slug)}): tasks/ (T-000 is the project itself), memory/, artifacts/`
     : `the dashboard data directory (${DATA}), with one folder per project under projects/`;
@@ -45,7 +46,7 @@ Your working directory is ${where}. The file formats are defined in ${DATA}/CLAU
 ${fetching(cfg)}
 
 The owner's instructions:
-${text}${retro ? RETRO_PASSES : ""}
+${text}${retroSince ? retroPasses(retroSince) : ""}
 
 Finish with a short plain-text summary for the owner: what you did, which files you changed, and anything you could not access.`;
 }

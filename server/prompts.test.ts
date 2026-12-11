@@ -26,7 +26,7 @@ test("the charter's rules are in the Shuttle's prompt only when config has a cha
 
 test("only the charter's retro gets the Feedback pass and the scoreboard", () => {
   expect(automationPrompt(DEFAULT_CONFIG, "Review the runs.")).not.toContain("Scoreboard");
-  const retro = automationPrompt(DEFAULT_CONFIG, "Review the runs.", undefined, true);
+  const retro = automationPrompt(DEFAULT_CONFIG, "Review the runs.", undefined, "2026-12-10T16:00:00.000Z");
   expect(retro).toContain("Review the runs.\n\nTwo more passes");
-  expect(retro).toContain("`bun run usage 1` and `bun run telemetry 1`");
+  expect(retro).toContain("`bun run usage 2026-12-10T16:00:00.000Z` and `bun run telemetry 2026-12-10T16:00:00.000Z`");
 });

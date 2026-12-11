@@ -245,8 +245,11 @@ async function runAutomation(a: Automation): Promise<RunMeta> {
   const cfg = store.loadConfig();
   // The charter's retro also reads usage and telemetry, and its end starts the Shuttle's daily turn.
   const retro = cfg.charter?.retro === a.id;
+  // Its scoreboard counts from the last finished retro's start, so a retro that starts late drops no
+  // run; the first one counts a day.
+  const since = listRuns().find((m) => m.title === a.name && m.kind === "automation" && m.status === "done")?.startedAt ?? "1";
   const spec = readerSpec(cfg, cwd);
-  return startRun(init, retro ? { ...spec, ...retroPermissions(cfg.reader) } : spec, automationPrompt(cfg, a.run, p, retro),
+  return startRun(init, retro ? { ...spec, ...retroPermissions(cfg.reader) } : spec, automationPrompt(cfg, a.run, p, retro ? since : undefined),
     retro ? () => { dailyTurn = true; wakeShuttle(); } : undefined);
 }
 
