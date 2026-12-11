@@ -622,6 +622,12 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
   for (let i = 0; i < 50 && !turns().includes("this is the daily turn"); i++) await Bun.sleep(50);
   expect(turns()).toContain("The owner has not written: the retro ended, so this is the daily turn");
   expect(turns().match(/this is the daily turn/g)).toHaveLength(1);
+
+  // The next retro counts from the start of the last one that finished, however late it starts (T-085).
+  const { startedAt } = await call("GET", `/runs/${run.id}`);
+  const next = await call("POST", `/automations/${retro.id}/run`, {}, token);
+  expect(await transcript(next.id)).toContain(`bun run usage ${startedAt}\` and \`bun run telemetry ${startedAt}`);
+  await until(next.id, "done");
 }, 30_000);
 
 test("without the owner's token, task changes are signed by the Shuttle, and config, automations and deletes are refused", async () => {
