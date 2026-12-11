@@ -595,9 +595,11 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
   await call("PUT", "/config", { charter: { project: p.slug, dailyUsd: 25, threads: 2, retro: retro.id } }, token);
   await say("hello");
 
-  // Another automation stays a reader run, with no Bash and no wake.
+  // Another automation gets the read-only shell (ADR 0062) but not the retro's commands, and no wake.
   const plain = await call("POST", `/automations/${other.id}/run`, {}, token);
-  expect([plain.spec.permissionMode, plain.spec.disallowedTools, plain.spec.settings]).toEqual(["acceptEdits", ["Bash"], configDenied()]);
+  expect([plain.spec.permissionMode, plain.spec.disallowedTools, plain.spec.settings]).toEqual(["dontAsk", [], configDenied()]);
+  expect(plain.spec.allowedTools).toContain("Bash(gh issue list:*)");
+  expect(plain.spec.allowedTools).not.toContain("Bash(bun run usage:*)");
   await until(plain.id, "done");
   // An ingest is a reader run too, started where config.json lies.
   const ingest = await call("POST", "/ingest", { text: "A note to file." }, token);
