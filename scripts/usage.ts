@@ -1,15 +1,14 @@
 // Prints a token-usage report in markdown, for a daily or weekly retro.
-//   bun run usage [days]     default 7; 0 for everything
+//   bun run usage [days | start]     default 7 days; 0 for everything; or a date or time, e.g. 2026-12-10T16:00Z
 // Reads the run records directly, so it works whether or not the server is up.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runsDir } from "../server/store";
 import type { RunMeta } from "../server/types";
-import { cachedShare, compact, dayOf, promptTokens, sumUsage, usageRows, weekOf, type UsageRow, type UsageSum } from "../server/usage";
+import { cachedShare, compact, dayOf, promptTokens, sumUsage, usageRows, weekOf, windowOf, type UsageRow, type UsageSum } from "../server/usage";
 
-const days = Number(process.argv[2] ?? 7);
-const since = days ? new Date(Date.now() - days * 86400000).toISOString() : "";
+const { since, title } = windowOf(process.argv[2]);
 const runs = readdirSync(runsDir())
   .filter((f) => f.endsWith(".json"))
   .map((f) => JSON.parse(readFileSync(join(runsDir(), f), "utf8")) as RunMeta);
@@ -23,12 +22,12 @@ function table(title: string, sums: UsageSum[]) {
 const byCost = (keyOf: (r: UsageRow) => string) => sumUsage(rows, keyOf).sort((a, b) => b.costUsd - a.costUsd);
 const byDate = (keyOf: (r: UsageRow) => string) => sumUsage(rows, keyOf).sort((a, b) => a.key.localeCompare(b.key));
 
-console.log(`# Loom usage, ${days ? `last ${days} days` : "all time"}`);
-if (!rows.length) console.log("\nNo usage recorded. Runs made before usage tracking are filled in when the server next starts.");
+console.log(`# Loom usage, ${title}`);
+if (!rows.length) console.log("\nNo run with recorded usage falls in this window.");
 else {
   table("Total", sumUsage(rows, () => "All"));
   table("By day", byDate((r) => dayOf(r.at)));
-  if (days === 0 || days > 14) table("By week, from Monday", byDate((r) => weekOf(r.at)));
+  if (!since || Date.now() - Date.parse(since) > 14 * 86400000) table("By week, from Monday", byDate((r) => weekOf(r.at)));
   table("By kind", byCost((r) => r.kind));
   table("By task", byCost((r) => (r.taskId ? `${r.project} ${r.taskId}` : r.project ?? "(no project)")));
   table("By model", byCost((r) => r.model));

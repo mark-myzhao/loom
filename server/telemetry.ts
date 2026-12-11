@@ -22,10 +22,9 @@ export function track(...events: Omit<TelemetryEvent, "t">[]) {
     .catch((e) => warned || (warned = true, console.error("telemetry:", (e as Error).message)));
 }
 
-/** Every event of the last `days` local days, oldest first; 0 for all of them. */
-export function readTelemetry(days = 0): TelemetryEvent[] {
+/** Every event at or after `since` (an ISO time), oldest first; "" for all of them. */
+export function readTelemetry(since = ""): TelemetryEvent[] {
   if (!existsSync(telemetryDir())) return [];
-  const since = days ? new Date(Date.now() - days * 86400000).toISOString() : "";
   return readdirSync(telemetryDir())
     .filter((f) => f.endsWith(".jsonl"))
     .sort()

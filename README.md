@@ -76,7 +76,7 @@ tools to "Allowed tools" there and say how to use them in "How to fetch sources"
 | `web/` | The React app (hash routes, one root state snapshot) |
 | `scripts/launchd.sh` | macOS login service |
 | `scripts/e2e.ts` | `bun run e2e`: the Shuttle's end-to-end tests on real Claude Code |
-| `scripts/usage.ts` | `bun run usage [days]`: a token-usage report in markdown |
+| `scripts/usage.ts` | `bun run usage [days \| start]`: a token-usage report in markdown |
 | `docs/design/` | How Loom is designed, one subject per page; start at its README |
 | `docs/adr/` | Design decisions, one per file |
 | `skills/loom/` | Companion skill for using Loom from any Claude Code session |

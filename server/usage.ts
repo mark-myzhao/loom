@@ -65,6 +65,17 @@ export function weekOf(iso: string): string {
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   return ymd(d);
 }
+/** A report's window from its argument: days back from now (0 for all time), or a date or time to start
+ *  at, so a retro that starts late still counts every run since the last one. `since` is "" for all time. */
+export function windowOf(arg = "7", now = Date.now()): { since: string; title: string } {
+  if (/^\d+$/.test(arg)) {
+    const days = Number(arg);
+    return days ? { since: new Date(now - days * 86400000).toISOString(), title: `last ${days} days` } : { since: "", title: "all time" };
+  }
+  const start = new Date(arg);
+  if (isNaN(start.getTime())) throw new Error(`Not a number of days or a date: ${arg}`);
+  return { since: start.toISOString(), title: `since ${start.toISOString()}` };
+}
 /** 1234567 as "1.2M". */
 export const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}K` : String(n));
 
