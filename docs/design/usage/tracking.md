@@ -33,7 +33,7 @@ Records written before tracking existed are filled in from their transcripts whe
 | Surface | Use |
 | --- | --- |
 | Usage page (`#/usage`) | Charts first. Tiles for cost, prompt tokens, share served from cache and output. Bars over time, stacked by kind, by model or by token class. Bar lists by kind, task and model. A dot per run plotting peak context against cost, with the 100K mark the deferred budget would use; both figures are over the run's whole life, whatever range is selected. The costliest runs as bars of what they sent: cache reads, cache writes, fresh input. Clicking a bar or a row narrows every chart to it; clicking a run opens its transcript. Hovering shows the figures, and "The numbers" at the foot holds the same data as tables. Ranges: 7 days, 30 days, all; by day or week. |
-| `bun run usage [days]` | The same tables as markdown. Default 7 days; `0` for everything. Reads the run files, so it works with the server down. A saved automation of kind `command` can run it daily. |
+| `bun run usage [days \| start]` | The same tables as markdown. Default 7 days; `0` for everything; or a date or time to start at (`2026-12-10T16:00Z`), so a retro that starts late still counts every run since the last one. Reads the run files, so it works with the server down. A saved automation of kind `command` can run it daily. |
 | `GET /api/usage` | The rows themselves: one per start or resume per model, with run, kind, title, project and task. |
 
 ## What to look for in a retro

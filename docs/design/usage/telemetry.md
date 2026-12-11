@@ -41,7 +41,7 @@ Clicks need no call per button: the one listener names an element from what it a
 | --- | --- |
 | Usage page (`#/usage`), Activity | Below the token charts, in the same range and days or weeks. Tiles for page views, clicks, the owner's share of writes and the median wait for review. Bars over time stacked by views, clicks, owner writes, agent writes and runs; clicking one narrows the whole page to that day. Rows for pages viewed with median time on page, the most clicked labels, writes by action split owner and agent, and runs by kind and status with median length. |
 | `GET /api/telemetry` | Every event, oldest first. |
-| `bun run telemetry [days]` | Markdown tables, default 7 days, `0` for everything. Reads the files, so it works with the server down, and a `command` automation can run it weekly. |
+| `bun run telemetry [days \| start]` | Markdown tables, default 7 days, `0` for everything, or a date or time to start at (`2026-12-10T16:00Z`), so a retro that starts late still covers everything since the last one. Reads the files, so it works with the server down, and a `command` automation can run it weekly. |
 | The files | `jq` or DuckDB over `telemetry/*.jsonl` for anything the report lacks. `run` joins an event to its record in `runs/`. |
 
 The report has five tables: views by route with median time on page; the 20 most clicked labels; `api` events by path and actor; runs by kind and status with median duration; and the wait from a Thread's `run.end` to the owner's next `api` event on the same task.

@@ -1,19 +1,19 @@
 // Prints what the owner and the agents did, from the telemetry log, in markdown for a retro.
-//   bun run telemetry [days]     default 7; 0 for everything
+//   bun run telemetry [days | start]     default 7 days; 0 for everything; or a date or time, e.g. 2026-12-10T16:00Z
 // Reads the log files directly, so it works whether or not the server is up.
 
 import { readTelemetry } from "../server/telemetry";
-import { actionOf, countBy, duration, median, pageOf, reviewWaits, runSpans, type Count } from "../server/usage";
+import { actionOf, countBy, duration, median, pageOf, reviewWaits, runSpans, windowOf, type Count } from "../server/usage";
 
-const days = Number(process.argv[2] ?? 7);
-const ev = readTelemetry(days);
+const { since, title } = windowOf(process.argv[2]);
+const ev = readTelemetry(since);
 
 function table(title: string, head: string, counts: Count[], extra?: [string, (c: Count) => string]) {
   console.log(`\n## ${title}\n\n| ${head} | Count |${extra ? ` ${extra[0]} |` : ""}\n| --- | ---: |${extra ? " ---: |" : ""}`);
   for (const c of counts) console.log(`| ${c.key} | ${c.n} |${extra ? ` ${extra[1](c)} |` : ""}`);
 }
 
-console.log(`# Loom activity, ${days ? `last ${days} days` : "all time"}`);
+console.log(`# Loom activity, ${title}`);
 if (!ev.length) console.log("\nNothing logged. Telemetry starts with the server, unless `telemetry` is false in config.json.");
 else {
   const views = ev.filter((e) => e.ev === "view");

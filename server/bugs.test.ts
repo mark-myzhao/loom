@@ -10,6 +10,7 @@ import { loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./perm
 import { initRuns } from "./runs";
 import * as store from "./store";
 import type { Snapshot, TimelineEvent } from "./types";
+import { windowOf } from "./usage";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Ctx, money, reloadOnNewCode, startTelemetry, type AppCtx } from "../web/lib";
@@ -328,6 +329,19 @@ test("T-076: an open tab reloads at its first route change after Loom runs other
     expect(reloads).toBe(want);
   }
   for (const g of ["window", "location"]) delete (globalThis as any)[g];
+});
+
+test("T-084: a report given a start time counts every run since it, however late the retro runs", () => {
+  const minute = 60000, start = Date.UTC(2026, 11, 10, 16, 0);
+  for (let i = 0; i < 200; i++) {
+    const now = start + rand(10 * 24 * 60) * minute;
+    const runs = Array.from({ length: 20 }, () => new Date(start + (rand(4 * 24 * 60) - 2 * 24 * 60) * minute).toISOString());
+    const arg = pick(["2026-12-10T16:00Z", "2026-12-10T16:00:00.000Z", "2026-12-10T16:00:00Z"]);
+    const { since } = windowOf(arg, now);
+    expect(runs.filter((at) => at >= since)).toEqual(runs.filter((at) => Date.parse(at) >= start));
+  }
+  expect(windowOf("0").since).toBe("");
+  expect(() => windowOf("yesterday")).toThrow();
 });
 
 test("T-058: a Loom Thread may not write config.json, which holds the charter", () => {
