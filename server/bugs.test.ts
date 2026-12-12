@@ -144,13 +144,16 @@ test("T-083: a PR that adds an ADR and edits only the amended ADR's Status line 
   for (let i = 0; i < 40; i++) {
     const other = pick(["- Date: 2026-11-28", "-- Status: Accepted", "Never mind.", "- Implementation: Built", ""]);
     const statusOnly = rand(2) === 1;
-    const lines = ["-- Status: Accepted", "+- Status: Accepted; amended by 0062", ...(statusOnly ? [] : [`${pick(["+", "-"])}${other}`])];
+    // Only an amended-by or superseded-by naming, last, the ADR this PR adds may merge.
+    const [to, names] = pick([["Accepted; amended by 0062", true], ["Accepted; amended by 0015 and 0062", true],
+      ["Superseded by 0062", true], ["Rejected", false], ["Superseded by 0061", false], ["Accepted; amended by 0062 and 0015", false]] as const);
+    const lines = ["-- Status: Accepted", `+- Status: ${to}`, ...(statusOnly ? [] : [`${pick(["+", "-"])}${other}`])];
     const diff = hunk(added, ["+## Context"]) + hunk(old, lines);
     const files = [{ path: added, changeType: "ADDED" }, { path: old, changeType: pick(["MODIFIED", "MODIFIED", "RENAMED"]) }];
     const gh = async (...args: string[]) =>
       (args[1] === "diff" ? diff : args[1] === "view" ? JSON.stringify({ mergeable: "MERGEABLE", files }) : green(...args));
     const why = await mergeRefusal(log, "T-1.2", at(0), url, gh, 0);
-    expect(why).toBe(statusOnly && files[1]!.changeType === "MODIFIED" ? undefined : `it changes protected paths: ${old}`);
+    expect(why).toBe(statusOnly && names && files[1]!.changeType === "MODIFIED" ? undefined : `it changes protected paths: ${old}`);
   }
 });
 
@@ -160,7 +163,10 @@ test("T-083: a Claude automation may run the shop-dojo sync's grep and gh reads,
     const p = automationPermissions(cfg, retro);
     expect(p.permissionMode).toBe("dontAsk");
     expect(p.disallowedTools).not.toContain("Bash");
-    for (const cmd of ['grep -H -E "^(source|status): " tasks/T-1.md', "gh issue list --repo o/r --state all", "gh pr list --repo o/r --state all"])
+    // The saved sync's three commands as written, but for the repository's name.
+    for (const cmd of [String.raw`grep -H -E "^(source|status): " projects/shop-dojo/tasks/T-[0-9]*.md`,
+      String.raw`gh issue list --repo o/r --state all --limit 400 --json number,state,stateReason,closedAt,labels --jq '.[] | "\(.number) \(.state) \(.stateReason // "-") \(.closedAt // "-" | .[0:10]) \([.labels[].name | select(startswith("spec:") or . == "roadmap" | not)] | join(","))"'`,
+      String.raw`gh pr list --repo o/r --state all --limit 400 --json number,state,isDraft,body --jq '.[] | "PR \(.number) \(.state) \(if .isDraft then "draft" else "ready" end) closes \([.body | scan("(?i)(?:closes|fixes|resolves) +#([0-9]+)") | .[0]] | join(","))"'`])
       expect(allows(p.allowedTools, cmd)).toBeTrue();
     for (const cmd of ["rm -rf tasks", "gh pr merge 7", "gh api repos/o/r", "sed -i s/a/b/ x", "find . -delete", "bun run usage"])
       expect(allows(p.allowedTools, cmd)).toBe(retro && cmd === "bun run usage");

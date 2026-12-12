@@ -32,7 +32,7 @@ const GH_READ = ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh p
 const SHELL_READ = ["ls", "cat", "head", "tail", "wc", "grep", "jq", "diff", "stat", "git status", ...GH_READ]
   .map((c) => `Bash(${c}:*)`);
 
-/** Reader runs (ingest and automations): every read tool, Write and Edit, no shell. */
+/** Reader runs: every read tool, Write and Edit, no shell; automationPermissions adds read-only commands. */
 export const READER_PERMISSIONS = {
   permissionMode: "acceptEdits",
   allowedTools: [...READ_TOOLS, "Write", "Edit"],
@@ -183,12 +183,15 @@ export async function mergeRefusal(
   if (pr.mergeable !== "MERGEABLE") return "it does not merge cleanly";
   const files: { path: string; changeType: string }[] = pr.files ?? [];
   // An old ADR's Status line is updated in place when a new one amends it (docs/adr/README.md), so a
-  // change to only that line reverses no decision (ADR 0062). Lines count from the first hunk on.
+  // change to only that line reverses no decision (ADR 0062). The new Status must name, last, an ADR
+  // this PR adds, so a Rejected or a dangling "Superseded by" still waits. Lines count from the first hunk.
   const diff = files.some((f) => ADR.test(f.path) && f.changeType === "MODIFIED") ? (await gh("pr", "diff", url)) ?? "" : "";
+  const added = files.filter((f) => ADR.test(f.path) && f.changeType === "ADDED").map((f) => f.path.slice(9, 13));
   const statusOnly = (path: string) => {
     const file = diff.split(/^diff --git /m).find((d) => d.startsWith(`a/${path} b/${path}\n`)) ?? "";
     const lines = file.slice(file.indexOf("\n@@") + 1).split("\n").filter((l) => /^[+-]/.test(l));
-    return lines.length > 0 && lines.every((l) => /^[+-]- Status: /.test(l));
+    const to = /^\+- Status: (?:Accepted; amended by|Superseded by) .*?(\d{4})$/.exec(lines[1] ?? "");
+    return lines.length === 2 && lines[0]!.startsWith("-- Status: ") && added.includes(to?.[1] ?? "");
   };
   const touched = files.filter((f) => PROTECTED.test(f.path)
     || (ADR.test(f.path) && f.changeType !== "ADDED" && !(f.changeType === "MODIFIED" && statusOnly(f.path))));

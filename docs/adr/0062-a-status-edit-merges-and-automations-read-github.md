@@ -11,7 +11,7 @@ The retro of 2026-12-10 found two things that cost the owner attention. `docs/ad
 
 ## Decision
 
-The merge rule does not count an existing ADR as protected when every line the PR's diff changes in it is its `- Status:` line. Any other edit, a rename or a deletion still waits for the owner.
+The merge rule does not count an existing ADR as protected when the PR's diff changes only its `- Status:` line, to `Accepted; amended by …` or `Superseded by …` ending in the number of an ADR the same PR adds. Any other Status value, any other edit, a rename or a deletion still waits for the owner.
 
 A Claude automation runs under `dontAsk` with the reader's tools plus the Shuttle's read-only commands, GitHub reads included (ADR 0035, 0041); the retro keeps its two extra commands. Ingest keeps no shell: it reads text the owner pasted from elsewhere, while an automation runs the owner's own saved instructions.
 
