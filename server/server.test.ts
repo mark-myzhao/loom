@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runSpans } from "./usage";
 
 const data = mkdtempSync(join(tmpdir(), "loom-test-"));
 // Every agent run that can write files is denied config.json, which holds the charter (T-058).
@@ -623,10 +624,13 @@ test("the charter's retro may run bun run usage and telemetry, and its end start
   expect(turns()).toContain("The owner has not written: the retro ended, so this is the daily turn");
   expect(turns().match(/this is the daily turn/g)).toHaveLength(1);
 
-  // The next retro counts from the start of the last one that finished, however late it starts (T-085).
-  const { startedAt } = await call("GET", `/runs/${run.id}`);
+  // The next retro counts from the creation of the last one that finished, however late it starts (T-085),
+  // and from its createdAt, when its run.start is logged, so the telemetry report keeps that run (T-086).
+  const { createdAt } = await call("GET", `/runs/${run.id}`);
   const next = await call("POST", `/automations/${retro.id}/run`, {}, token);
-  expect(await transcript(next.id)).toContain(`bun run usage ${startedAt}\` and \`bun run telemetry ${startedAt}`);
+  expect(await transcript(next.id)).toContain(`bun run usage ${createdAt}\` and \`bun run telemetry ${createdAt}`);
+  const window = (await call("GET", "/telemetry")).filter((e: any) => e.t >= createdAt);
+  expect(runSpans(window).map((e) => e.run)).toContain(run.id);
   await until(next.id, "done");
 }, 30_000);
 
