@@ -88,8 +88,8 @@ together.
 
 Loom is for one person on one machine. The server binds to loopback, rejects foreign `Host`
 and `Origin` headers, and requires JSON for mutations; there is no authentication.
-Sessions that read outside sources, Claude automations included, can edit data files but
-have no shell. Coding agents get a shell in the repository you choose, in a separate git
+Sessions that read outside sources can edit data files but have no shell; Claude automations
+also run read-only commands such as `grep` and `gh` reads. Coding agents get a shell in the repository you choose, in a separate git
 worktree by default, and are told not to push or post. A command automation runs whatever
 you wrote, with your own permissions. HTML documents render in a sandboxed frame. Deletes move to
 `<data>/.trash/`, and the data directory is its own git repository that the server commits

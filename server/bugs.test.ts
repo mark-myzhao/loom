@@ -6,7 +6,7 @@ import { expect, mock, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./permissions";
+import { automationPermissions, loomThreadPermissions, mergeRefusal, SHUTTLE_PERMISSIONS } from "./permissions";
 import { initRuns } from "./runs";
 import * as store from "./store";
 import type { Snapshot, TimelineEvent } from "./types";
@@ -133,6 +133,43 @@ test("T-045: a Thread that rewrites its timeline keeps its number, so the review
     const threads = store.threadsOf("t045", id, log);
     expect(threads.map((t) => [t.address, t.run?.id])).toEqual(runs.map((r, k) => [`${id}.${k + 1}`, r.id]));
     expect(await mergeRefusal(log, threads.at(-1)!.address, review.createdAt, url, green)).toBeUndefined();
+  }
+});
+
+test("T-083: a PR that adds an ADR and edits only the amended ADR's Status line merges; any other ADR edit waits for the owner", async () => {
+  const log = [ev(at(-60_000), "T-1.1", "comment", "", `Opened ${url}.`), ev(at(1), "T-1.2", "review", "approve")];
+  const [added, old] = ["docs/adr/0062-new.md", "docs/adr/0031-old.md"];
+  const hunk = (path: string, lines: string[]) =>
+    `diff --git a/${path} b/${path}\nindex 1..2 100644\n--- a/${path}\n+++ b/${path}\n@@ -1,4 +1,4 @@\n # 0031. Old\n \n${lines.join("\n")}\n`;
+  for (let i = 0; i < 40; i++) {
+    const other = pick(["- Date: 2026-11-28", "-- Status: Accepted", "Never mind.", "- Implementation: Built", ""]);
+    const statusOnly = rand(2) === 1;
+    // Only an amended-by or superseded-by naming, last, the ADR this PR adds may merge.
+    const [to, names] = pick([["Accepted; amended by 0062", true], ["Accepted; amended by 0015 and 0062", true],
+      ["Superseded by 0062", true], ["Rejected", false], ["Superseded by 0061", false], ["Accepted; amended by 0062 and 0015", false]] as const);
+    const lines = ["-- Status: Accepted", `+- Status: ${to}`, ...(statusOnly ? [] : [`${pick(["+", "-"])}${other}`])];
+    const diff = hunk(added, ["+## Context"]) + hunk(old, lines);
+    const files = [{ path: added, changeType: "ADDED" }, { path: old, changeType: pick(["MODIFIED", "MODIFIED", "RENAMED"]) }];
+    const gh = async (...args: string[]) =>
+      (args[1] === "diff" ? diff : args[1] === "view" ? JSON.stringify({ mergeable: "MERGEABLE", files }) : green(...args));
+    const why = await mergeRefusal(log, "T-1.2", at(0), url, gh, 0);
+    expect(why).toBe(statusOnly && names && files[1]!.changeType === "MODIFIED" ? undefined : `it changes protected paths: ${old}`);
+  }
+});
+
+test("T-083: a Claude automation may run the shop-dojo sync's grep and gh reads, and no shell write", () => {
+  const cfg = store.loadConfig().reader;
+  for (const retro of [false, true]) {
+    const p = automationPermissions(cfg, retro);
+    expect(p.permissionMode).toBe("dontAsk");
+    expect(p.disallowedTools).not.toContain("Bash");
+    // The saved sync's three commands as written, but for the repository's name.
+    for (const cmd of [String.raw`grep -H -E "^(source|status): " projects/shop-dojo/tasks/T-[0-9]*.md`,
+      String.raw`gh issue list --repo o/r --state all --limit 400 --json number,state,stateReason,closedAt,labels --jq '.[] | "\(.number) \(.state) \(.stateReason // "-") \(.closedAt // "-" | .[0:10]) \([.labels[].name | select(startswith("spec:") or . == "roadmap" | not)] | join(","))"'`,
+      String.raw`gh pr list --repo o/r --state all --limit 400 --json number,state,isDraft,body --jq '.[] | "PR \(.number) \(.state) \(if .isDraft then "draft" else "ready" end) closes \([.body | scan("(?i)(?:closes|fixes|resolves) +#([0-9]+)") | .[0]] | join(","))"'`])
+      expect(allows(p.allowedTools, cmd)).toBeTrue();
+    for (const cmd of ["rm -rf tasks", "gh pr merge 7", "gh api repos/o/r", "sed -i s/a/b/ x", "find . -delete", "bun run usage"])
+      expect(allows(p.allowedTools, cmd)).toBe(retro && cmd === "bun run usage");
   }
 });
 

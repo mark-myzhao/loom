@@ -1,6 +1,6 @@
 # 0041. Reads are open to every run; each write a run needs is listed
 
-- Status: Accepted
+- Status: Accepted; amended by 0062
 - Date: 2026-11-28
 - Implementation: Built
 - Design: [develop/constraints.md](../design/develop/constraints.md)

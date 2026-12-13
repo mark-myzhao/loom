@@ -38,7 +38,7 @@ function Editor({ automation, onClose }: { automation: Automation; onClose: () =
             <textarea rows={5} spellCheck={false} value={a.run} onChange={(e) => set({ run: e.target.value })} onKeyDown={onSubmitKey(save)} />
           </label>
         ) : (
-          <label>Prompt <small>A headless session with the tools allowed under “Sessions that read sources” in Settings: it can read sources and edit Loom’s files, with no shell.</small>
+          <label>Prompt <small>A headless session with the tools allowed under “Sessions that read sources” in Settings: it can read sources, edit Loom’s files and run read-only commands such as grep and gh reads.</small>
             <textarea rows={8} value={a.run} onChange={(e) => set({ run: e.target.value })} onKeyDown={onSubmitKey(save)} />
           </label>
         )}

@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
-import { configDenied, LOOM_PROJECT, loomThreadPermissions, mergeRefusal, ownersMergeWord, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
+import { automationPermissions, configDenied, LOOM_PROJECT, loomThreadPermissions, mergeRefusal, ownersMergeWord, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
@@ -249,8 +249,7 @@ async function runAutomation(a: Automation): Promise<RunMeta> {
   // run; the first one counts a day. Not its startedAt: its run.start event is logged at createdAt, and
   // the telemetry report drops a run whose start falls before the window.
   const since = listRuns().find((m) => m.title === a.name && m.kind === "automation" && m.status === "done")?.createdAt ?? "1";
-  const spec = readerSpec(cfg, cwd);
-  return startRun(init, retro ? { ...spec, ...retroPermissions(cfg.reader) } : spec, automationPrompt(cfg, a.run, p, retro ? since : undefined),
+  return startRun(init, { ...readerSpec(cfg, cwd), ...automationPermissions(cfg.reader, retro) }, automationPrompt(cfg, a.run, p, retro ? since : undefined),
     retro ? () => { dailyTurn = true; wakeShuttle(); } : undefined);
 }
 
