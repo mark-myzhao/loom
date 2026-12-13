@@ -61,6 +61,25 @@ test("a Thread started to review PR #n gets the review brief: the code-review sk
   expect(build).not.toContain("| review | approve");
 });
 
+test("T-088: a review of a PR already approved on the task blocks only on what changed since the approved head", () => {
+  const p = store.createProject("Re-review demo");
+  store.createTask(p.slug, { title: "Add the panel", status: "review" });
+  const [old, approved] = ["a".repeat(40), "b".repeat(40)];
+  store.appendEvent(p.slug, "T-001", { by: "T-001.2", type: "review", detail: "approve", body: `PR #42 at ${old}. Worst finding: none.` });
+  store.appendEvent(p.slug, "T-001", { by: "T-001.4", type: "review", detail: "approve", body: `PR #42 at ${approved}. Worst finding: none.` });
+  store.appendEvent(p.slug, "T-001", { by: "T-001.6", type: "review", detail: "approve", body: `PR #7 at ${"c".repeat(40)}.` });
+  store.appendEvent(p.slug, "T-001", { by: "T-001.8", type: "review", detail: "changes", body: `PR #42 at ${"d".repeat(40)}.` });
+  const task = store.readTask(p.slug, "T-001")!;
+  const brief = taskPrompt({ project: p, task, instructions: "review PR #42", worktree: true, ancestors: [], siblings: [] });
+  expect(brief).toContain(`T-001.4 already approved this PR at ${approved}. Block only on what changed since then`);
+  expect(brief).toContain(`git range-diff origin/main..${approved} origin/main..HEAD`);
+  expect(brief).toContain("list a point about code that approve already saw as non-blocking");
+  expect(brief).toContain("with `PR #42 at <the full head commit you reviewed>.` and the worst finding on the next line");
+  // A PR with no approve on the task is reviewed in full.
+  const first = taskPrompt({ project: p, task, instructions: "review PR #43", worktree: true, ancestors: [], siblings: [] });
+  expect(first).not.toContain("already approved");
+});
+
 test("T-043: a fix-up Thread pushes to its PR's branch, and a Loom Thread keeps one ask's protected paths in one PR", () => {
   const p = store.createProject("Fixup demo");
   store.createTask(p.slug, { title: "Fix the panel", status: "review" });
