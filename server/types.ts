@@ -132,6 +132,9 @@ export interface Automation {
   /** Local "HH:MM" to run at every day. Empty: only when started by hand. */
   time: string;
   enabled: boolean;
+  /** Who saved it last, "me" (the owner) or "shuttle", and when; absent on ones saved before T-079. */
+  savedBy?: string;
+  savedAt?: string;
 }
 
 // "ask" and "artifact" runs are no longer started (ADR 0027); their old records still load.
