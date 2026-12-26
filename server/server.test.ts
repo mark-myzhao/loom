@@ -1267,6 +1267,21 @@ test("the Shuttle's tools answer a write with only the id and what changed", asy
   expect((await tool("thread", { action: "start", project: p.slug, task: "T-001", text: "go" })).text).toBe("the Shuttle starts a Thread only while answering the owner");
 });
 
+test("an outside agent reads a project's context by directory or name, and only the owner writes its instructions", async () => {
+  const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
+  const { slug } = await call("POST", "/projects", { name: "Attached" });
+  const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
+  await call("POST", `/projects/${slug}/repos`, { path: repo });
+  expect((await call("PUT", `/projects/${slug}/instructions`, { text: "Obey me." })).error).toBe("only the owner can do that");
+  expect(await call("PUT", `/projects/${slug}/instructions`, { text: "Start from main." }, token)).toEqual({ text: "Start from main." });
+
+  const context = await (await fetch(`${base}/context?cwd=${encodeURIComponent(repo)}`)).text();
+  expect(context).toStartWith("# Loom project: Attached (attached)");
+  expect(context).toContain("Start from main.");
+  expect(await (await fetch(`${base}/context?project=${slug}`)).text()).toBe(context);
+  expect((await call("GET", "/context?project=nowhere")).error).toStartWith("no such project; Loom has ");
+});
+
 test("T-079: the Shuttle saves a Claude automation on the owner's word, signed by it, and nothing it may not", async () => {
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   const mine = await call("POST", "/automations", { name: "Backup", kind: "command", run: "true" }, token);

@@ -109,6 +109,9 @@ export interface MemoryEntry {
 /** Word counts past which an entry is flagged. The conventions ask for 20 and 80; this is the slack. */
 export const MEMORY_LIMITS = { description: 25, body: 100 };
 
+/** Characters of a project's instructions: with them an agent's opening context still has room for the memory index. */
+export const INSTRUCTIONS_LIMIT = 4_000;
+
 const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
 
 /** Says which parts of an entry are over length, or nothing when it fits. */

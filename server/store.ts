@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
-  isClosed, memoryOver, PRIORITIES, PROJECT_STATUSES, SOURCE_KINDS, TASK_STATUSES,
+  INSTRUCTIONS_LIMIT, isClosed, memoryOver, PRIORITIES, PROJECT_STATUSES, SOURCE_KINDS, TASK_STATUSES,
   type AppState, type Artifact, type ArtifactDetail, type Automation, type Config, type MemoryEntry,
   type GraphEdge, type GraphNode, type Priority, type Project, type ProjectStatus, type Repo, type RunMeta, type Section, type Source,
   type SourceKind, type Task, type TaskStatus, type TimelineEvent,
@@ -419,6 +419,18 @@ export function deleteProject(slug: string) {
   const dir = projectDir(slug);
   if (!isDir(dir)) bad("no such project", 404);
   trash(dir, slug);
+}
+
+const instructionsFile = (slug: string) => join(projectDir(slug), "INSTRUCTIONS.md");
+
+/** The owner's standing instructions for the project, handed whole to every agent that starts work on it. */
+export const readInstructions = (slug: string) => (readText(instructionsFile(slug)) ?? "").trim();
+
+export function writeInstructions(slug: string, text: unknown): string {
+  if (typeof text !== "string") return bad("text must be a string");
+  if (text.trim().length > INSTRUCTIONS_LIMIT) bad(`instructions are at most ${INSTRUCTIONS_LIMIT} characters, because every session starts with all of them; put detail in a document`);
+  writeAtomic(instructionsFile(slug), `${text.trim()}\n`);
+  return readInstructions(slug);
 }
 
 /** A new link is named for its title, so `[[weekly-notes.md]]` reads well; memory entries cite that name. */

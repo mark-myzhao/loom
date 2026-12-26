@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Artifact, ArtifactDetail, GraphEdge, MemoryEntry, ProjectSnapshot, Source, Task } from "../../server/types";
-import { isClosed, PROJECT_STATUSES } from "../../server/types";
+import { INSTRUCTIONS_LIMIT, isClosed, PROJECT_STATUSES } from "../../server/types";
 import { ago, api, docHref, enc, go, onSubmitKey, taskHref, useApp, useData, useRoute } from "../lib";
 import { Select } from "../controls";
 import { editable, Empty, KindBadge, Markdown, RunList, TaskGroups } from "../ui";
 import { Graph } from "./Graph";
 
-const TABS = ["tasks", "graph", "artifacts", "memory", "context", "activity"] as const;
+const TABS = ["tasks", "instructions", "graph", "artifacts", "memory", "context", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 export function ProjectPage({ project: p, tab }: { project: ProjectSnapshot; tab: string }) {
@@ -78,6 +78,7 @@ export function ProjectPage({ project: p, tab }: { project: ProjectSnapshot; tab
       </nav>
 
       {current === "tasks" && <TasksTab p={p} />}
+      {current === "instructions" && <InstructionsTab key={p.slug} slug={p.slug} />}
       {current === "graph" && <Graph project={p} />}
       {current === "artifacts" && <ArtifactsTab p={p} />}
       {current === "memory" && <MemoryTab slug={p.slug} sources={p.sources} />}
@@ -107,6 +108,38 @@ function TasksTab({ p }: { p: ProjectSnapshot }) {
         <Empty>No tasks yet. Type one above, or drop notes on Today and Claude will pull out your action items.</Empty>
       )}
     </>
+  );
+}
+
+// ---------- instructions ----------
+
+function InstructionsTab({ slug }: { slug: string }) {
+  const { act, toast } = useApp();
+  const path = `/projects/${enc(slug)}/instructions`;
+  const { data } = useData<{ text: string }>(path);
+  // Null until the owner types, so a change from elsewhere shows while nothing here is unsaved.
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!data) return null;
+  const text = draft ?? data.text;
+  const save = async () => {
+    if (!(await act(() => api("PUT", path, { text })))) return;
+    setDraft(null);
+    toast("Saved. Sessions you start from now on read it.");
+  };
+  return (
+    <div className="memory">
+      <div className="memory-intro">
+        <p>How you want work done on this project. Your coding agent reads all of it when a session starts in one of the project’s codebases.</p>
+      </div>
+      <div className="memory-form">
+        <textarea rows={16} value={text} aria-label="Instructions" onChange={(e) => setDraft(e.target.value)} onKeyDown={onSubmitKey(save)}
+          placeholder="For example: which branch to start from, how to check the work, what needs your word first." />
+        <div className="btn-row end">
+          <span className="hint">{text.trim().length} of {INSTRUCTIONS_LIMIT} characters</span>
+          <button className="primary" disabled={draft === null || draft.trim() === data.text} onClick={save}>Save</button>
+        </div>
+      </div>
+    </div>
   );
 }
 

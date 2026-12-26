@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
+import { projectAt, projectContext } from "./context";
 import { configDenied, LOOM_PROJECT, loomThreadPermissions, mergeRefusal, ownersMergeWord, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
 import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
@@ -1245,6 +1246,12 @@ async function api(req: Request, url: URL): Promise<Response> {
   }
 
   if (seg.length === 1 && seg[0] === "mcp") return mcp(req);
+  // Where the loom skill starts: plain text for the owner's own coding agent, whichever it is (ADR 0064).
+  if (is("GET", "context")) {
+    const slug = url.searchParams.get("project") ?? projectAt(url.searchParams.get("cwd") ?? "");
+    if (!slug || !store.listProjectSlugs().includes(slug)) bad(`no such project; Loom has ${store.listProjectSlugs().join(", ") || "none yet"}`, 404);
+    return new Response(projectContext(slug!));
+  }
   if (is("POST", "shuttle")) {
     const b = await readBody(req);
     // Only listed values pass, since they become CLI arguments.
@@ -1300,6 +1307,11 @@ async function api(req: Request, url: URL): Promise<Response> {
 
     if (P("PATCH")) return json(store.patchProject(slug, await readBody(req)));
     if (P("DELETE")) return store.deleteProject(slug), json({ ok: true });
+    if (P("GET", "instructions")) return json({ text: store.readInstructions(slug) });
+    if (P("PUT", "instructions")) {
+      if (!isOwner(req)) bad("only the owner can do that", 403);
+      return json({ text: store.writeInstructions(slug, (await readBody(req)).text) });
+    }
     if (P("GET", "graph")) return json(store.projectGraph(slug));
 
     if (P("POST", "sources")) {

@@ -62,6 +62,29 @@ Open Settings (bottom of the left rail) and set your name, so Claude knows which
 items are yours. To read private sources through an MCP server, add its read-only
 tools to "Allowed tools" there and say how to use them in "How to fetch sources".
 
+## Attach your coding agent
+
+One skill, `skills/loom`, attaches any coding agent that reads `SKILL.md` files. With it, the agent
+loads a project's instructions, open tasks and memory when it starts work in one of its codebases,
+and writes decisions, documents and task changes back. Link it once, from your Loom checkout:
+
+```sh
+mkdir -p ~/.claude/skills ~/.agents/skills
+ln -s "$PWD/skills/loom" ~/.claude/skills/loom   # Claude Code
+ln -s "$PWD/skills/loom" ~/.agents/skills/loom   # Codex and others
+```
+
+An agent decides by itself when a skill applies. To have the background loaded every time, add this
+line to its global instructions (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`):
+
+```
+Before starting work in a repository, use the loom skill to load the project's background.
+```
+
+Loom has to be running, and the codebase registered on the project's Context tab. Write how you
+want work done on the project's Instructions tab. Set `LOOM_URL` if Loom is not on port 4400.
+[docs/design/attach.md](docs/design/attach.md) says how it works.
+
 ## Layout
 
 | Path | |
@@ -70,6 +93,7 @@ tools to "Allowed tools" there and say how to use them in "How to fetch sources"
 | `server/store.ts` | Reads and writes every record |
 | `server/runs.ts` | Spawns, queues, streams and resumes Claude Code sessions and automation commands |
 | `server/prompts.ts` | The instructions for each kind of run |
+| `server/context.ts` | What an attached coding agent reads when it starts |
 | `server/usage.ts` | Token usage rolled up for the Usage page and `bun run usage` |
 | `server/backup.ts` | Git snapshots of the data directory |
 | `server/conventions.md` | The file formats; copied to `<data>/CLAUDE.md` on every start |
@@ -79,7 +103,7 @@ tools to "Allowed tools" there and say how to use them in "How to fetch sources"
 | `scripts/usage.ts` | `bun run usage [days \| start]`: a token-usage report in markdown |
 | `docs/design/` | How Loom is designed, one subject per page; start at its README |
 | `docs/adr/` | Design decisions, one per file |
-| `skills/loom/` | Companion skill for using Loom from any Claude Code session |
+| `skills/loom/` | The skill that attaches the owner's coding agent, whichever it is |
 
 A change to a file format has to be made in `store.ts`, `conventions.md` and `prompts.ts`
 together.
