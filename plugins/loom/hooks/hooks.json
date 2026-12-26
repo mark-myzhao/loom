@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -sf --noproxy '*' -m 5 -H 'Content-Type: application/json' --data-binary @- \"${LOOM_URL:-http://127.0.0.1:4400}/api/context\" || echo 'Loom is not running, so its background on this project was not loaded. Tell the owner if the work needs it.'"
+          }
+        ]
+      }
+    ]
+  }
+}

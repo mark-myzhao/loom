@@ -1,0 +1,8 @@
+{
+  "name": "loom",
+  "description": "Attaches Claude Code to Loom, a local project notebook.",
+  "owner": { "name": "mark-myzhao" },
+  "plugins": [
+    { "name": "loom", "source": "./plugins/loom", "description": "Starts each session with your Loom project's background, and lets it write back." }
+  ]
+}

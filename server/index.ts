@@ -5,8 +5,9 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import index from "../web/index.html";
 import { initBackup, pushIfDue, scheduleBackup } from "./backup";
+import { projectAt, projectContext } from "./context";
 import { configDenied, LOOM_PROJECT, loomThreadPermissions, mergeRefusal, ownersMergeWord, retroPermissions, SHUTTLE_PERMISSIONS } from "./permissions";
-import { automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
+import { AGENT_TOOLS, automationPrompt, ingestPrompt, SHUTTLE_TOOLS, shuttlePrompt, taskPrompt } from "./prompts";
 import { findLiveRun, getRun, hasLiveRuns, initRuns, listRuns, noteText, readTranscript, sendMessage, sendNote, startRun, stopRun, subscribe, type RunInit } from "./runs";
 import * as store from "./store";
 import { DATA, HttpError } from "./store";
@@ -686,33 +687,58 @@ function charterSpentToday(): number {
 
 const show = (v: unknown) => (Array.isArray(v) ? v.join(",") : v) || "none";
 
+/** The task and project memory tools, the same for the Shuttle and an outside agent; `by` signs the change. */
+function writeTask(a: Record<string, any>, by: string): string {
+  const slug = store.checkSlug(a.project);
+  const { project: _, id, check = [], ...fields } = a;
+  if (!id) return `${store.createTask(slug, fields, by).id} created`;
+  const before = store.readTask(slug, store.checkTaskId(id)) ?? bad("no such task", 404);
+  if (!Array.isArray(check) || check.some((c) => !Number.isInteger(c?.index) || typeof c?.checked !== "boolean"))
+    bad("check is a list of {index, checked}");
+  const after: Record<string, any> = Object.keys(fields).length ? store.patchTask(slug, id, fields, by) : before;
+  for (const c of check) store.toggleChecklist(slug, id, c.index, c.checked);
+  const changes = Object.keys(fields).map((k) =>
+    k === "body" || k === "comment" ? `${k} written` : `${k} ${show((before as Record<string, any>)[k])} -> ${show(after[k])}`);
+  for (const c of check) changes.push(`item ${c.index} ${c.checked ? "ticked" : "unticked"}`);
+  return `${id}: ${changes.join("; ") || "nothing changed"}`;
+}
+function writeMemory(a: Record<string, any>): string {
+  const slug = store.checkSlug(a.project);
+  const file = `${a.name}.md`;
+  const exists = store.listMemory(slug).some((e) => e.file === file);
+  const saved = store.saveMemory(slug, exists ? file : undefined, a);
+  return `memory ${saved.file} ${exists ? "replaced" : "added"}${saved.over ? `; ${saved.over}` : ""}`;
+}
+
+/** One call of a tool Loom gives an outside coding agent: it reads and writes files, and starts nothing (ADR 0064). */
+async function agentTool(name: string, a: Record<string, any>): Promise<string> {
+  if (name === "context") {
+    const slug = a.project ? store.checkSlug(a.project) : projectAt(String(a.cwd ?? ""));
+    if (!slug || !existsSync(store.projectDir(slug))) bad(`no such project; Loom has ${store.listProjectSlugs().join(", ") || "none yet"}`, 404);
+    return projectContext(slug!);
+  }
+  if (name === "task") return writeTask(a, "agent");
+  if (name === "memory") return writeMemory(a);
+  if (name === "artifact") {
+    const [title, text] = [needText(a.title, "title"), needText(a.content, "content")];
+    const content = store.formatFrontmatter({ title, origin: "generated", task: a.task, created: store.today() }, text);
+    const saved = store.createArtifact(store.checkSlug(a.project), { title, content, task: a.task });
+    return `saved ${store.artifactPath(a.project, saved.name)}${saved.over ? `; ${saved.over}` : ""}`;
+  }
+  return bad(`no tool ${name}`);
+}
+
 /** One call of a Shuttle tool. A write answers with only the id and what changed, never a task body. */
 async function shuttleTool(name: string, a: Record<string, any>): Promise<string> {
   const slug = () => store.checkSlug(a.project);
   const runLine = (r: RunMeta) => `run ${r.id} ${r.kind} ${r.status} "${r.title}"${r.error ? ` error: ${firstLine(r.error, 200)}` : ""}`;
-  if (name === "task") {
-    const { project: _, id, check = [], ...fields } = a;
-    if (!id) return `${store.createTask(slug(), fields, "shuttle").id} created`;
-    const before = store.readTask(slug(), store.checkTaskId(id)) ?? bad("no such task", 404);
-    if (!Array.isArray(check) || check.some((c) => !Number.isInteger(c?.index) || typeof c?.checked !== "boolean"))
-      bad("check is a list of {index, checked}");
-    const after: Record<string, any> = Object.keys(fields).length ? store.patchTask(slug(), id, fields, "shuttle") : before;
-    for (const c of check) store.toggleChecklist(slug(), id, c.index, c.checked);
-    const changes = Object.keys(fields).map((k) =>
-      k === "body" || k === "comment" ? `${k} written` : `${k} ${show((before as Record<string, any>)[k])} -> ${show(after[k])}`);
-    for (const c of check) changes.push(`item ${c.index} ${c.checked ? "ticked" : "unticked"}`);
-    return `${id}: ${changes.join("; ") || "nothing changed"}`;
-  }
+  if (name === "task") return writeTask(a, "shuttle");
   if (name === "memory") {
-    if (!a.project) {
-      const text = needText(a.body);
-      if (text.split("\n").length > 40) bad("the notebook is at most 40 lines");
-      store.writeAtomic(join(DATA, "SHUTTLE.md"), text + "\n");
-      return "notebook replaced";
-    }
-    const file = `${a.name}.md`;
-    const exists = store.listMemory(slug()).some((e) => e.file === file);
-    return `memory ${store.saveMemory(slug(), exists ? file : undefined, a).file} ${exists ? "replaced" : "added"}`;
+    if (a.project) return writeMemory(a);
+    const text = needText(a.body);
+    if (text.split("\n").length > 40) bad("the notebook is at most 40 lines");
+    store.writeAtomic(join(DATA, "SHUTTLE.md"), text + "\n");
+    return "notebook replaced";
   }
   if (name === "thread") {
     if (a.action === "stop") {
@@ -756,10 +782,10 @@ async function shuttleTool(name: string, a: Record<string, any>): Promise<string
 }
 
 /**
- * Loom's MCP endpoint, which serves the Shuttle's tools: JSON-RPC, one POST per message and a plain
+ * Loom's MCP endpoints, the Shuttle's and an outside agent's, each with its own tools: JSON-RPC, one POST per message and a plain
  * JSON answer, so it keeps no session and no stream (MCP's streamable HTTP transport allows both).
  */
-async function mcp(req: Request): Promise<Response> {
+async function mcp(req: Request, tools: readonly object[], call: (name: string, a: Record<string, any>) => Promise<string>): Promise<Response> {
   if (req.method !== "POST") return new Response(null, { status: 405 });
   const { id, method, params } = await readBody(req);
   // A notification gets no answer.
@@ -768,10 +794,10 @@ async function mcp(req: Request): Promise<Response> {
   if (method === "initialize")
     return reply({ protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "loom", version: "1" } });
   if (method === "ping") return reply({});
-  if (method === "tools/list") return reply({ tools: SHUTTLE_TOOLS });
+  if (method === "tools/list") return reply({ tools });
   if (method !== "tools/call") return json({ jsonrpc: "2.0", id, error: { code: -32601, message: `no method ${method}` } });
   try {
-    return reply({ content: [{ type: "text", text: await shuttleTool(params?.name, params?.arguments ?? {}) }] });
+    return reply({ content: [{ type: "text", text: await call(params?.name, params?.arguments ?? {}) }] });
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     return reply({ content: [{ type: "text", text: e.message }], isError: true });
@@ -1244,7 +1270,13 @@ async function api(req: Request, url: URL): Promise<Response> {
     return json(await ingest(b.text, b.project));
   }
 
-  if (seg.length === 1 && seg[0] === "mcp") return mcp(req);
+  if (seg.length === 1 && seg[0] === "mcp") return mcp(req, SHUTTLE_TOOLS, shuttleTool);
+  if (seg.length === 2 && seg[0] === "mcp" && seg[1] === "agent") return mcp(req, AGENT_TOOLS, agentTool);
+  // The plugin's SessionStart hook posts its input here and prints the answer; outside every project that is nothing.
+  if (is("POST", "context")) {
+    const slug = projectAt(String((await readBody(req)).cwd ?? ""));
+    return new Response(slug ? projectContext(slug) : "");
+  }
   if (is("POST", "shuttle")) {
     const b = await readBody(req);
     // Only listed values pass, since they become CLI arguments.
@@ -1300,6 +1332,11 @@ async function api(req: Request, url: URL): Promise<Response> {
 
     if (P("PATCH")) return json(store.patchProject(slug, await readBody(req)));
     if (P("DELETE")) return store.deleteProject(slug), json({ ok: true });
+    if (P("GET", "instructions")) return json({ text: store.readInstructions(slug) });
+    if (P("PUT", "instructions")) {
+      if (!isOwner(req)) bad("only the owner can do that", 403);
+      return json({ text: store.writeInstructions(slug, (await readBody(req)).text) });
+    }
     if (P("GET", "graph")) return json(store.projectGraph(slug));
 
     if (P("POST", "sources")) {

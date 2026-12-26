@@ -62,6 +62,21 @@ Open Settings (bottom of the left rail) and set your name, so Claude knows which
 items are yours. To read private sources through an MCP server, add its read-only
 tools to "Allowed tools" there and say how to use them in "How to fetch sources".
 
+## Attach your coding agent
+
+Loom ships a Claude Code plugin. With it, a session you start in one of a project's codebases
+opens with that project's instructions, open tasks and memory, and can write decisions, documents
+and task changes back. Run this once, with the path of your Loom checkout:
+
+```sh
+claude plugin marketplace add /path/to/loom
+claude plugin install loom@loom
+```
+
+Loom has to be running, and the codebase registered on the project's Context tab. Write how you
+want work done on the project's Instructions tab. Set `LOOM_URL` if Loom is not on port 4400.
+[docs/design/attach.md](docs/design/attach.md) says how it works.
+
 ## Layout
 
 | Path | |
@@ -70,6 +85,7 @@ tools to "Allowed tools" there and say how to use them in "How to fetch sources"
 | `server/store.ts` | Reads and writes every record |
 | `server/runs.ts` | Spawns, queues, streams and resumes Claude Code sessions and automation commands |
 | `server/prompts.ts` | The instructions for each kind of run |
+| `server/context.ts` | What an attached coding agent reads when it starts |
 | `server/usage.ts` | Token usage rolled up for the Usage page and `bun run usage` |
 | `server/backup.ts` | Git snapshots of the data directory |
 | `server/conventions.md` | The file formats; copied to `<data>/CLAUDE.md` on every start |
@@ -79,6 +95,7 @@ tools to "Allowed tools" there and say how to use them in "How to fetch sources"
 | `scripts/usage.ts` | `bun run usage [days \| start]`: a token-usage report in markdown |
 | `docs/design/` | How Loom is designed, one subject per page; start at its README |
 | `docs/adr/` | Design decisions, one per file |
+| `plugins/loom/` | The plugin that attaches Claude Code: a hook, MCP tools and a skill |
 | `skills/loom/` | Companion skill for using Loom from any Claude Code session |
 
 A change to a file format has to be made in `store.ts`, `conventions.md` and `prompts.ts`

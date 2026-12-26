@@ -16,6 +16,7 @@ SHUTTLE.md                    the Shuttle's notebook: the owner's standing instr
 SESSIONS.md                   the Shuttle's past conversations, newest first (generated; never edit it)
 inbox/<timestamp>.md          unrouted drops from the owner; inbox/processed/ holds absorbed ones
 projects/<slug>/
+  INSTRUCTIONS.md             the owner's standing instructions for work on the project
   tasks/T-000.md              the project itself, its root task
   tasks/T-001.md              one task
   tasks/T-001.log.md          that task's timeline (append-only)
@@ -74,6 +75,13 @@ a link (`origin: link`, the URL in `source`) for each doc, thread or page the pr
 on, and a repository (`origin: repo`, the absolute path in `source`) for each codebase.
 
 To create a project, make `projects/<slug>/` with `tasks/T-000.md`, `memory/` and `artifacts/`.
+
+### Instructions
+
+`INSTRUCTIONS.md` is plain markdown without frontmatter, at most 4,000 characters: how the owner
+wants work on this project done. Every coding agent that starts in one of the project's
+codebases reads all of it. It is the owner's: change it only when they ask. A fact about the
+project is a memory entry, not an instruction.
 
 ## Tasks
 

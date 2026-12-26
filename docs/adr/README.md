@@ -66,6 +66,7 @@ One file per decision, numbered in the order they were made. The design itself i
 | [0060](0060-a-review-a-restart-cut-off-starts-after-it.md) | A review a restart cut off starts after it | Accepted | Built |
 | [0061](0061-the-shuttle-saves-a-claude-automation-the-owner-asks-for.md) | The Shuttle saves a Claude automation the owner asks for | Accepted | Built |
 | [0063](0063-a-re-review-blocks-only-on-changes-since-the-approve.md) | A re-review blocks only on changes since the approve | Accepted | Built |
+| [0064](0064-loom-runs-no-agent.md) | Loom runs no agent; the owner's own agent attaches to it | Accepted | Partly built |
 
 ## Adding one
 
