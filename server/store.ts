@@ -1278,8 +1278,8 @@ const automationsPath = () => join(DATA, "automations.json");
 
 export const listAutomations = (): Automation[] => readJson<Automation[]>(automationsPath()) ?? [];
 
-/** Replaces the automation with this id, or adds a new one when there is no id. */
-export function saveAutomation(id: string | undefined, input: Record<string, unknown>): Automation {
+/** Replaces the automation with this id, or adds a new one when there is no id, signed by `by`. */
+export function saveAutomation(id: string | undefined, input: Record<string, unknown>, by: string): Automation {
   const all = listAutomations();
   if (id && !all.some((a) => a.id === id)) bad("no such automation", 404);
   const text = (v: unknown, what: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(`an automation needs ${what}`));
@@ -1296,6 +1296,8 @@ export function saveAutomation(id: string | undefined, input: Record<string, unk
     ...(project ? { project } : {}),
     time,
     enabled: input.enabled !== false,
+    savedBy: by,
+    savedAt: new Date().toISOString(),
   };
   writeJson(automationsPath(), id ? all.map((a) => (a.id === id ? next : a)) : [...all, next]);
   return next;

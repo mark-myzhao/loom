@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Automation, RunMeta } from "../../server/types";
-import { api, enc, onSubmitKey, useApp } from "../lib";
+import { ago, api, enc, onSubmitKey, stamp, useApp } from "../lib";
 import { Select } from "../controls";
 import { Empty, RunPill } from "../ui";
 import { Drawer } from "./RunDrawer";
@@ -81,6 +81,7 @@ export function Automations() {
             <span className="row-meta">
               {a.project && <span className="tag">{project?.name ?? a.project}</span>}
               <span>{!a.time ? "on demand" : a.enabled ? `daily at ${a.time}` : `paused (${a.time})`}</span>
+              {a.savedAt && <span title={stamp(a.savedAt)}>saved by {a.savedBy === "shuttle" ? "the Shuttle" : "you"} {ago(a.savedAt)}</span>}
               {last && <button className="link" title="Open the latest run" onClick={() => openRun(last.id)}><RunPill run={last} /></button>}
               <button onClick={() => run(a)}>Run</button>
             </span>
