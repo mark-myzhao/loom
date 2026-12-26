@@ -1,64 +1,54 @@
 ---
 name: loom
-description: Work with the owner's Loom project dashboard. Use when they ask about their projects, tasks, project memory or documents ("what's on my plate", "what did we decide about X"), want a task, note or memory entry added or changed, or want a task handed to a coding agent or one of their automations run.
+description: The owner's notebook for each project - instructions, memory, documents and tasks. Use at the start of work in a repository, to load that project's background; whenever a decision is made, a lasting fact comes up, a document worth keeping is written, or a task starts or finishes; and when the owner asks what was decided, what is on their plate, or says to remember, note or file something.
 ---
 
 # Loom
 
-Loom is the owner's local project notebook. Its whole database is a directory of markdown
-and JSON files that you can read and edit directly; a local server watches that directory
-and shows it in a browser.
+Loom keeps what the next session needs to know about each of the owner's projects. You do the
+work; Loom only stores. Everything in it is markdown and JSON files that you read and edit directly.
 
-## Find it
+## Start: load the project
 
-- The server listens on `http://127.0.0.1:4400` unless `LOOM_URL` says otherwise.
-- `curl -s "${LOOM_URL:-http://127.0.0.1:4400}/api/state"` returns a snapshot. Its
-  `dataDir` field is the data directory; `projects` lists every project with its tasks.
-- If the server is not running, the data directory is `$DASH_DATA_DIR`, or `data/` inside
-  the Loom checkout. To start the server run `bun start` in the checkout, or
-  `scripts/launchd.sh install` to keep it running after login. If you cannot find the
-  checkout, ask the owner where it is.
+```sh
+curl -sG --noproxy '*' "${LOOM_URL:-http://127.0.0.1:4400}/api/context" --data-urlencode "cwd=$PWD"
+```
 
-## Read: answer from the files
+This prints the owner's instructions, where the project stands, its open tasks, its memory index and
+the folder that holds it all. Follow the instructions as you would an AGENTS.md. The rest is an
+index: when a line bears on the work, read its file before you act on it.
 
-Read `<dataDir>/CLAUDE.md` first. It defines every file format; follow it exactly.
+If the answer is "no such project", it lists the projects there are. Pass `project=<slug>` instead
+of `cwd` when the owner names one; otherwise write nothing to Loom. If nothing answers, Loom is not
+running: tell the owner if the work needs it, and carry on.
 
-- Projects: `projects/<slug>/project.json` (name, status, summary, sources, repos).
-- Tasks: `projects/<slug>/tasks/T-nnn.md`, with history in `T-nnn.log.md`.
-- Memory: `projects/<slug>/memory/MEMORY.md` is the index; open the entries it lists.
-- Documents: `projects/<slug>/artifacts/`.
+For "what should I work on" across projects, `/api/state` returns every project with its tasks.
+Lead with what waits on the owner (`blocked` and `review`), then open tasks by priority and due date.
 
-A task's status is `todo`, `in-progress`, `blocked`, `review`, `done` or `cancelled`;
-`after` lists the tasks it waits on. `projects/<slug>/GRAPH.md` gives each task's status as read, with the
-blocks Loom derives ("waiting on human" or "waiting on task").
+## Write back
 
-For "what should I work on", lead with what waits on the owner (blocked, waiting on human,
-and `review`), then `todo` tasks that are not blocked, each by priority and due date.
+Write when it happens, not at the end: the session may stop before you get there.
 
-## Change: edit the files
-
-Edit the files as the conventions describe; the server notices. You are not a run that
-Loom started, so record your own timeline events: when you create a task or change its
-status, priority, due date, title, repo or parent, append the matching `created`,
-`status` or `field` event to its `.log.md`, authored `claude`, plus a `comment` saying why
-if it is not obvious. Setting `blocked` always needs a comment saying who or what it waits on. Never edit `MEMORY.md`, `config.json`, `automations.json`, `state.json` or `runs/`.
-
-## Act: call the API for anything that needs a supervised run
-
-Mutations must be JSON (`-H 'Content-Type: application/json'`). Each returns the run's
-metadata; its `id` opens the transcript at `<LOOM_URL>/#/activity?run=<id>`. Give the owner
-that link.
-
-| To | Call |
+| What happened | Where it goes |
 | --- | --- |
-| Talk to the Shuttle, Loom's resident router (the owner's main conversation) | `POST /api/shuttle` with `{"text": "...", "fresh": false}` |
-| Run a saved automation (`automations` in the snapshot lists them) | `POST /api/automations/<id>/run` with `{}` |
-| File notes or links | `POST /api/ingest` with `{"text": "...", "project": "<slug, optional>"}` |
-| Ask a project a question | `POST /api/projects/<slug>/ask` with `{"text": "..."}` |
-| Have a document written or imported | `POST /api/projects/<slug>/artifacts/generate` with `{"text": "...", "taskId": "T-nnn, optional"}` |
-| Hand a task to a coding agent | `POST /api/projects/<slug>/tasks/<T-nnn>/delegate` with `{"repoPath": "/abs/checkout", "instructions": "optional", "worktree": true}` |
-| Check a run | `GET /api/runs/<id>` |
+| The owner settled a choice that outlives this task | `memory/<name>.md`, type `decision` |
+| A lasting fact: a goal, who owns what, where something lives | `memory/<name>.md`, type `project`, `people` or `reference` |
+| Something true only of one task | a `comment` in `tasks/T-nnn.log.md` |
+| You began, finished or got stuck on a task that exists | its `status`, with a `comment` saying why |
+| A report, plan or comparison worth keeping | `artifacts/<name>.md` |
+| Work left for later that the owner agreed to | a new task |
 
-A delegated task must name its repository: use the path of a codebase registered in the
-project's `repos`, or ask the owner which checkout to use. Do not delegate a task that
-already has an agent working on it (the API answers 409).
+Before your first write, read the matching section of the `CLAUDE.md` the context names. It defines
+each format. Sign timeline events `agent`, and append the `created`, `status` or `field` event
+yourself for every change to a task.
+
+- One fact per memory entry. If an entry already covers the subject, change that one.
+- Leave out what the repository already records: code structure, git history, AGENTS.md.
+- Never store a secret or credential.
+- Save what the owner decided, not your own guess. Put an open question to them instead.
+- Finished work goes to `review`; `done` is the owner's word, or clear evidence you name.
+- Change `INSTRUCTIONS.md` only when the owner asks.
+- Never edit `MEMORY.md`, `GRAPH.md`, `config.json`, `automations.json`, `state.json` or `runs/`.
+
+Say in half a sentence what you saved. If the owner hands you raw notes or a link to file, read
+them, sort each fact by the table above, and list what you wrote.

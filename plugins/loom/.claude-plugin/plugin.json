@@ -1,5 +1,0 @@
-{
-  "name": "loom",
-  "description": "Starts each session with your Loom project's background, and lets it write back.",
-  "license": "MIT"
-}

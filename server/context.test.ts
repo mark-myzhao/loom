@@ -30,7 +30,7 @@ test("a directory finds its project: inside the codebase, in a worktree elsewher
   expect(projectAt("/")).toBeUndefined();
 });
 
-test("the context holds the instructions whole, open tasks only, and as much memory as fits a hook's output", () => {
+test("the context holds the instructions whole, open tasks only, and the memory index", () => {
   const { slug } = store.createProject("Context demo");
   store.patchProject(slug, { summary: "Halfway to the first release." });
   const rules = `Start from main. ${"x".repeat(3_900)} Ask before a release.`;
@@ -44,11 +44,5 @@ test("the context holds the instructions whole, open tasks only, and as much mem
   expect(text).toContain("- T-001 todo p2 Ship it");
   expect(text).not.toContain("Old work");
   expect(text).toEndWith("- owner-reviews: The owner reviews every change.");
-
-  for (let i = 0; i < 100; i++) store.saveMemory(slug, undefined, { name: `fact-${i}`, description: "A fact long enough to fill the index. ".repeat(4), type: "note" });
-  const full = projectContext(slug);
-  expect(full.length).toBeLessThan(10_000);
-  expect(full).toContain(rules);
-  expect(full).toEndWith("- and more in memory/MEMORY.md");
   expect(() => store.writeInstructions(slug, "x".repeat(4_001))).toThrow("at most 4000 characters");
 });

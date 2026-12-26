@@ -5,8 +5,6 @@ import { dirname, join, sep } from "node:path";
 import { DATA, listArtifacts, listMemory, listProjectSlugs, listTasks, projectDir, readInstructions, readProject } from "./store";
 import { isClosed, type TaskStatus } from "./types";
 
-/** Claude Code keeps at most 10,000 characters of a hook's output, and past that only a short preview. */
-const LIMIT = 9_500;
 const TASKS = 12;
 const TASK_ORDER: TaskStatus[] = ["in-progress", "review", "blocked", "todo"];
 
@@ -39,7 +37,7 @@ export function projectAt(dir: string): string | undefined {
     .sort((a, b) => b.path.length - a.path.length)[0]?.slug;
 }
 
-/** The project's instructions, standing, open tasks and memory index. Memory comes last, because it is what gets cut to fit. */
+/** The project's instructions, standing, open tasks and memory index. */
 export function projectContext(slug: string): string {
   const p = readProject(slug);
   const dir = projectDir(slug);
@@ -48,10 +46,10 @@ export function projectContext(slug: string): string {
     .sort((a, b) => TASK_ORDER.indexOf(a.status) - TASK_ORDER.indexOf(b.status) || a.priority.localeCompare(b.priority));
   const pinned = listArtifacts(slug).filter((a) => a.pinned);
   const section = (heading: string, lines: string[]) => (lines.length ? ["", `## ${heading}`, "", ...lines] : []);
-  const out = [
+  return [
     `# Loom project: ${p.name} (${slug})`,
     "",
-    `Loom is the owner's notebook for this project. Its files are in ${dir}: memory/<name>.md, artifacts/, tasks/. Read one when the work calls for it. Write back through the Loom tools, with project "${slug}"; the formats are in ${join(DATA, "CLAUDE.md")}.`,
+    `Loom is the owner's notebook for this project. Its files are in ${dir}: memory/<name>.md, artifacts/, tasks/. Read one when the work calls for it. The formats are in ${join(DATA, "CLAUDE.md")}.`,
     ...section("The owner's instructions", readInstructions(slug) ? [readInstructions(slug)] : []),
     ...section("Where it stands", p.summary ? [p.summary] : []),
     ...section("Open tasks", [
@@ -59,14 +57,6 @@ export function projectContext(slug: string): string {
       ...(open.length > TASKS ? [`- and ${open.length - TASKS} more in tasks/`] : []),
     ]),
     ...section("Pinned documents", pinned.map((a) => `- artifacts/${a.name}: ${a.title}`)),
+    ...section("Memory", listMemory(slug).map((m) => `- ${m.name}: ${m.description}`)),
   ].join("\n");
-
-  const memory = section("Memory", listMemory(slug).map((m) => `- ${m.name}: ${m.description}`));
-  const more = "- and more in memory/MEMORY.md";
-  let text = out;
-  for (const line of memory) {
-    if (text.length + line.length + more.length + 2 > LIMIT) return `${text}\n${more}`.slice(0, LIMIT);
-    text += `\n${line}`;
-  }
-  return text;
 }

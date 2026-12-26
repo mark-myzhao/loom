@@ -339,35 +339,6 @@ export const SHUTTLE_TOOLS = [
   },
 ] as const;
 
-/** What an outside coding agent may call: Loom's files, and nothing that starts a run (ADR 0064). */
-export const AGENT_TOOLS = [
-  {
-    name: "context",
-    description: "The owner's background on a project: instructions, where it stands, open tasks and the memory index. Pass the directory you work in, or a project's slug. Sessions with the Loom plugin start with it already.",
-    inputSchema: { type: "object", properties: { cwd: str("absolute path of your working directory"), project: PROJECT } },
-  },
-  SHUTTLE_TOOLS[0],
-  {
-    name: "memory",
-    description: "Add a durable, project-wide fact to a project's memory, or replace the entry of that name.",
-    inputSchema: {
-      type: "object", required: ["project", "name", "description", "type"],
-      properties: {
-        project: PROJECT, name: str("kebab-case; an existing name replaces that entry"), description: str("the fact itself in one sentence of at most 20 words"),
-        type: { type: "string", enum: ["project", "decision", "people", "reference", "note"] }, body: str("why it matters and how to apply it, at most 80 words of markdown"),
-      },
-    },
-  },
-  {
-    name: "artifact",
-    description: "Save a new markdown document to a project. Answers with its path; edit that file to change it later.",
-    inputSchema: {
-      type: "object", required: ["project", "title", "content"],
-      properties: { project: PROJECT, title: str("one line"), content: str("markdown without frontmatter, opening with a ## Summary"), task: str("T-nnn it belongs to, optional") },
-    },
-  },
-] as const;
-
 /**
  * The Shuttle's standing instructions. It routes and does not execute: it carries each thread to a
  * Thread on a task or an ingest run, keeps Loom's files as its memory, and spends as little of the owner's attention as it can.

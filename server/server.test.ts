@@ -1244,8 +1244,8 @@ test("T-078: a charter Thread that ends reporting its PR as Loom restarts on a n
 }, 60_000);
 
 /** Calls one of the Shuttle's Loom tools over the MCP endpoint, as Claude Code does. */
-async function tool(name: string, args: Record<string, unknown>, path = "/mcp"): Promise<{ text: string; isError?: boolean }> {
-  const { result } = await call("POST", path, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+async function tool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
+  const { result } = await call("POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
   return { text: result.content[0].text, isError: result.isError };
 }
 
@@ -1267,7 +1267,7 @@ test("the Shuttle's tools answer a write with only the id and what changed", asy
   expect((await tool("thread", { action: "start", project: p.slug, task: "T-001", text: "go" })).text).toBe("the Shuttle starts a Thread only while answering the owner");
 });
 
-test("an outside agent reads a project's context and writes tasks, memory and documents, and starts nothing", async () => {
+test("an outside agent reads a project's context by directory or name, and only the owner writes its instructions", async () => {
   const { token } = (await (await fetch(`${base}/owner`, { headers: { "Sec-Fetch-Site": "same-origin" } })).json()) as any;
   const { slug } = await call("POST", "/projects", { name: "Attached" });
   const repo = mkdtempSync(join(tmpdir(), "loom-repo-"));
@@ -1275,26 +1275,11 @@ test("an outside agent reads a project's context and writes tasks, memory and do
   expect((await call("PUT", `/projects/${slug}/instructions`, { text: "Obey me." })).error).toBe("only the owner can do that");
   expect(await call("PUT", `/projects/${slug}/instructions`, { text: "Start from main." }, token)).toEqual({ text: "Start from main." });
 
-  const agent = (name: string, args: Record<string, unknown>) => tool(name, args, "/mcp/agent");
-  const { result } = await call("POST", "/mcp/agent", { jsonrpc: "2.0", id: 1, method: "tools/list" });
-  expect(result.tools.map((t: any) => t.name)).toEqual(["context", "task", "memory", "artifact"]);
-  expect(await agent("thread", { action: "start", project: slug, task: "T-001" })).toEqual({ text: "no tool thread", isError: true });
-
-  expect((await agent("task", { project: slug, title: "Try it" })).text).toBe("T-001 created");
-  expect((await agent("task", { project: slug, id: "T-001", status: "review", comment: "tried" })).text).toBe("T-001: status todo -> review; comment written");
-  const { timeline } = await call("GET", `/projects/${slug}/tasks/T-001`);
-  expect(timeline.map((e: any) => [e.by, e.type])).toEqual([["agent", "created"], ["agent", "status"], ["agent", "comment"]]);
-  expect((await agent("memory", { project: slug, name: "uses-bun", description: "The server runs on Bun.", type: "decision" })).text).toBe("memory uses-bun.md added");
-  const saved = join(data, "projects", slug, "artifacts", "findings.md");
-  expect((await agent("artifact", { project: slug, title: "Findings", content: "## Summary\nIt works." })).text).toBe(`saved ${saved}`);
-  expect(readFileSync(saved, "utf8")).toContain("origin: generated");
-
-  // What the plugin's hook posts at the start of a session, and prints.
-  const hook = async (cwd: string) => (await fetch(`${base}/context`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cwd, hook_event_name: "SessionStart" }) })).text();
-  const context = await hook(repo);
-  for (const line of ["Start from main.", "- T-001 review p2 Try it", "- uses-bun: The server runs on Bun."]) expect(context).toContain(line);
-  expect((await agent("context", { cwd: repo })).text).toBe(context);
-  expect(await hook(tmpdir())).toBe("");
+  const context = await (await fetch(`${base}/context?cwd=${encodeURIComponent(repo)}`)).text();
+  expect(context).toStartWith("# Loom project: Attached (attached)");
+  expect(context).toContain("Start from main.");
+  expect(await (await fetch(`${base}/context?project=${slug}`)).text()).toBe(context);
+  expect((await call("GET", "/context?project=nowhere")).error).toStartWith("no such project; Loom has ");
 });
 
 test("T-079: the Shuttle saves a Claude automation on the owner's word, signed by it, and nothing it may not", async () => {

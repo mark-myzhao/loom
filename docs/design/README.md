@@ -17,7 +17,7 @@ Designs live here, one subject per file. Decisions live in [`../adr`](../adr/REA
 | | [graph.md](graph.md) | Nodes and their attributes, edges and `[[links]]` derived from files; `GRAPH.md`; how a Thread and the Shuttle walk it |
 | | [graph.svg](graph.svg) | For people: the graph drawn, with each node's attributes |
 | | [pictures.html](pictures.html) | For people: the diagrams, the board mock-up and the marks at size |
-| Attach | [attach.md](attach.md) | How the owner's own coding agent attaches: the plugin, what a session starts with, the tools it writes with |
+| Attach | [attach.md](attach.md) | How the owner's own coding agent attaches: one skill, what a session starts with, how it writes back |
 | Shuttle | [shuttle/context.md](shuttle/context.md) | Rules R1 to R7 for the Shuttle's context, prompt cache and permissions, with the measurements |
 | | [shuttle/prior-art.md](shuttle/prior-art.md) | Where the rules come from, ideas left out, what three other systems publish |
 | Threads | [threads/context.md](threads/context.md) | Rules T1 to T7 for what a Thread reads; document size limits; markdown as the source, HTML only for visuals |

@@ -64,13 +64,21 @@ tools to "Allowed tools" there and say how to use them in "How to fetch sources"
 
 ## Attach your coding agent
 
-Loom ships a Claude Code plugin. With it, a session you start in one of a project's codebases
-opens with that project's instructions, open tasks and memory, and can write decisions, documents
-and task changes back. Run this once, with the path of your Loom checkout:
+One skill, `skills/loom`, attaches any coding agent that reads `SKILL.md` files. With it, the agent
+loads a project's instructions, open tasks and memory when it starts work in one of its codebases,
+and writes decisions, documents and task changes back. Link it once, from your Loom checkout:
 
 ```sh
-claude plugin marketplace add /path/to/loom
-claude plugin install loom@loom
+mkdir -p ~/.claude/skills ~/.agents/skills
+ln -s "$PWD/skills/loom" ~/.claude/skills/loom   # Claude Code
+ln -s "$PWD/skills/loom" ~/.agents/skills/loom   # Codex and others
+```
+
+An agent decides by itself when a skill applies. To have the background loaded every time, add this
+line to its global instructions (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`):
+
+```
+Before starting work in a repository, use the loom skill to load the project's background.
 ```
 
 Loom has to be running, and the codebase registered on the project's Context tab. Write how you
@@ -95,8 +103,7 @@ want work done on the project's Instructions tab. Set `LOOM_URL` if Loom is not 
 | `scripts/usage.ts` | `bun run usage [days \| start]`: a token-usage report in markdown |
 | `docs/design/` | How Loom is designed, one subject per page; start at its README |
 | `docs/adr/` | Design decisions, one per file |
-| `plugins/loom/` | The plugin that attaches Claude Code: a hook, MCP tools and a skill |
-| `skills/loom/` | Companion skill for using Loom from any Claude Code session |
+| `skills/loom/` | The skill that attaches the owner's coding agent, whichever it is |
 
 A change to a file format has to be made in `store.ts`, `conventions.md` and `prompts.ts`
 together.

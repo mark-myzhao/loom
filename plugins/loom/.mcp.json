@@ -1,5 +1,0 @@
-{
-  "mcpServers": {
-    "loom": { "type": "http", "url": "${LOOM_URL:-http://127.0.0.1:4400}/api/mcp/agent" }
-  }
-}
